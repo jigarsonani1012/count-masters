@@ -918,6 +918,331 @@ function makeWaterTex(pal){
 }
 let trackTex,checkTex,waterTex,hazardTex,barTex;
 
+/* ================= STICKMAN INSTANCING ================= */
+const MAXI=2500;
+const geoHead=new THREE.SphereGeometry(.105,12,8);
+const geoTorso=new THREE.CapsuleGeometry(.082,.17,3,8);
+const geoLeg=new THREE.CapsuleGeometry(.047,.2,2,6);geoLeg.translate(0,-.147,0);
+const geoArm=new THREE.CapsuleGeometry(.037,.18,2,6);geoArm.translate(0,-.127,0);
+[geoHead,geoTorso,geoLeg,geoArm].forEach(g=>g.userData.shared=true);
+const manMat=new THREE.MeshStandardMaterial({color:0xffffff,roughness:.42,metalness:0,envMapIntensity:.6});
+const partMeshes=[];
+[geoHead,geoTorso,geoLeg,geoLeg,geoArm,geoArm].forEach((g,idx)=>{
+  const m=new THREE.InstancedMesh(g,manMat,MAXI);m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  m.castShadow=(idx<2);m.receiveShadow=false;m.frustumCulled=false;m.setColorAt(0,new THREE.Color());m.count=0;scene.add(m);partMeshes.push(m);
+});
+const BLUE=new THREE.Color('#2f7dff'),RED=new THREE.Color('#ee3a32'),WHITE=new THREE.Color('#ffffff');
+const _e=new THREE.Euler(0,0,0,'YXZ'),_e2=new THREE.Euler(),_q=new THREE.Quaternion(),_p=new THREE.Vector3(),_s=new THREE.Vector3(1,1,1),_one=new THREE.Vector3(1,1,1);
+const _mb=new THREE.Matrix4(),_ml=new THREE.Matrix4(),_mo=new THREE.Matrix4();
+let manN=0;
+function part(k,x,y,z,rx,rz){
+  if(rx===0&&rz===0){_q.set(0,0,0,1);}
+  else{_e2.set(rx,0,rz);_q.setFromEuler(_e2);}
+  _p.set(x,y,z);_ml.compose(_p,_q,_one);_mo.multiplyMatrices(_mb,_ml);partMeshes[k].setMatrixAt(manN,_mo);
+}
+// mode: 0 run, 1 idle, 2 cheer, 3 tumble, 4 tower-hold, 5 fight
+function drawMan(x,y,z,ry,ph,mode,sc,col,tx,tz){
+  if(manN>=MAXI||sc<=.01)return;
+  let bob=0,leg=0,arm=0,armZ=.16;
+  if(mode===0){const s=Math.sin(ph);leg=s*.95;arm=s*.95;bob=Math.abs(Math.cos(ph))*.045;}
+  else if(mode===1){arm=Math.sin(ph)*.12;bob=Math.sin(ph*2)*.008;armZ=.24;}
+  else if(mode===2){arm=Math.sin(ph*1.6)*.18;armZ=2.52+Math.sin(ph*2.2)*.22;leg=Math.sin(ph*1.2)*.08;}
+  else if(mode===3){leg=Math.sin(ph*1.7)*1.2;arm=Math.cos(ph*1.3)*1.4;armZ=1.3;}
+  else if(mode===4){armZ=1.45;leg=Math.sin(ph)*.12;}
+  else if(mode===5){const s=Math.sin(ph*1.6);leg=s*.6;arm=-1.2+s*.9;armZ=.3;bob=Math.abs(s)*.05;}
+  _e.set(tx||0,ry,tz||0);_q.setFromEuler(_e);_p.set(x,y+bob*sc,z);_s.set(sc,sc,sc);_mb.compose(_p,_q,_s);
+  part(0,0,.74,0,0,0);part(1,0,.455,0,0,0);
+  part(2,-.052,.3,0,leg,0);part(3,.052,.3,0,-leg,0);
+  part(4,-.105,.585,0,-arm,-armZ);part(5,.105,.585,0,arm,armZ);
+  for(let k=0;k<6;k++)partMeshes[k].setColorAt(manN,col);
+  manN++;
+}
+function flushMen(){
+  for(let i=0;i<6;i++){
+    const m=partMeshes[i];
+    m.count=manN;
+    m.instanceMatrix.needsUpdate=true;
+    if(m.instanceColor)m.instanceColor.needsUpdate=true;
+  }
+}
+
+/* ================= SPLATS + PARTICLES ================= */
+function makeSplatTex(){
+  const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');
+  g.fillStyle='#ffffff';
+  
+  const cx=128,cy=128;
+  // Solid continuous bold cartoon paint splatter pool (Stack Fall style)
+  g.beginPath();
+  const N=18;
+  for(let i=0;i<N;i++){
+    const ang=i*(Math.PI*2/N);
+    const r=(i%2===0)?(64+(i%4)*20):(34+(i%3)*10);
+    const x=cx+Math.cos(ang)*r,y=cy+Math.sin(ang)*r;
+    if(i===0)g.moveTo(x,y);else g.lineTo(x,y);
+  }
+  g.closePath();
+  g.fill();
+  
+  // Outer bold connected splash horns
+  const horns=[
+    {a:0.35,d:100,r:16},{a:1.25,d:96,r:14},{a:2.15,d:104,r:18},
+    {a:3.10,d:98,r:15},{a:4.15,d:102,r:17},{a:5.20,d:95,r:15}
+  ];
+  for(const h of horns){
+    g.beginPath();
+    g.arc(cx+Math.cos(h.a)*h.d,cy+Math.sin(h.a)*h.d,h.r,0,Math.PI*2);
+    g.fill();
+    g.beginPath();
+    g.arc(cx+Math.cos(h.a)*(h.d*0.75),cy+Math.sin(h.a)*(h.d*0.75),h.r*0.75,0,Math.PI*2);
+    g.fill();
+  }
+  return canvasTex(c);
+}
+const splatTex=makeSplatTex();
+const SPL=600;
+const splatGeo=new THREE.PlaneGeometry(1.2,1.2);splatGeo.rotateX(-Math.PI/2);
+const splatMat=new THREE.MeshBasicMaterial({map:splatTex,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
+const splatMesh=new THREE.InstancedMesh(splatGeo,splatMat,SPL);
+splatMesh.frustumCulled=false;splatMesh.receiveShadow=false;splatMesh.setColorAt(0,WHITE);splatMesh.count=0;scene.add(splatMesh);
+let splatIdx=0;
+const _m4=new THREE.Matrix4();
+function addSplat(x,y,z,col){
+  const s=.8+Math.random()*.45;
+  _e2.set(0,Math.random()*6.28,0);
+  _q.setFromEuler(_e2);
+  _p.set(x,y+.008+(splatIdx%40)*.0003,z);
+  _s.set(s,1,s*(.85+Math.random()*.3));
+  _m4.compose(_p,_q,_s);
+  const i=splatIdx%SPL;
+  splatMesh.setMatrixAt(i,_m4);
+  splatMesh.setColorAt(i,col);
+  splatIdx++;
+  splatMesh.count=Math.min(SPL,splatIdx);
+  splatMesh.instanceMatrix.needsUpdate=true;
+  if(splatMesh.instanceColor)splatMesh.instanceColor.needsUpdate=true;
+}
+function clearSplats(){splatIdx=0;splatMesh.count=0;}
+const PMAX=600;
+const partGeo=new THREE.SphereGeometry(.07,8,6);
+const pMesh=new THREE.InstancedMesh(partGeo,new THREE.MeshBasicMaterial({color:0xffffff}),PMAX);
+pMesh.frustumCulled=false;pMesh.setColorAt(0,WHITE);pMesh.count=0;scene.add(pMesh);
+const particles=[];
+function burst(x,y,z,col,n,spd,up){
+  let c = WHITE;
+  if(col instanceof THREE.Color) c = col;
+  else if(typeof col === 'string') c = new THREE.Color(col);
+  else if(col) c = col;
+  for(let i=0;i<(n||3);i++){
+    if(particles.length>=PMAX)particles.shift();
+    const a=Math.random()*6.28,s=(spd||3.8)*(.5+Math.random()*.6);
+    particles.push({
+      x,y,z,
+      vx:Math.cos(a)*s,
+      vy:(up||3.0)*(.6+Math.random()*.8),
+      vz:Math.sin(a)*s,
+      life:.25+Math.random()*.2,
+      col:c,
+      sc:.9+Math.random()*.5
+    });
+  }
+}
+function updateParticles(dt){
+  let n=0;
+  for(let i=particles.length-1;i>=0;i--){
+    const p=particles[i];
+    p.life-=dt;
+    if(p.life<=0){particles.splice(i,1);continue;}
+    p.vy-=16*dt;
+    p.x+=p.vx*dt;p.y+=p.vy*dt;p.z+=p.vz*dt;
+    if(p.y<p.floor||(p.y<0&&p.floor===undefined)){
+      p.y=Math.max(p.y,0);p.vy*=-.2;p.vx*=.4;p.vz*=.4;
+    }
+  }
+  for(const p of particles){
+    const s=p.sc*Math.min(1,p.life*4.5);
+    _p.set(p.x,p.y,p.z);
+    _s.set(s,s,s);
+    _m4.compose(_p,_q,_s);
+    pMesh.setMatrixAt(n,_m4);
+    if(p.col && typeof p.col.toArray === 'function'){
+      pMesh.setColorAt(n,p.col);
+    } else {
+      pMesh.setColorAt(n,WHITE);
+    }
+    n++;
+  }
+  const prevPCount=pMesh.count;
+  pMesh.count=n;
+  if(n>0||prevPCount>0){
+    pMesh.instanceMatrix.needsUpdate=true;
+    if(pMesh.instanceColor)pMesh.instanceColor.needsUpdate=true;
+  }
+}
+
+/* ================= CELEBRATION CONFETTI & CANNONS ================= */
+const CONF_MAX=800;
+const confGeo=new THREE.PlaneGeometry(0.18,0.34);
+confGeo.userData.shared=true;
+const confMat=new THREE.MeshBasicMaterial({side:THREE.DoubleSide,toneMapped:false});
+const confettiMesh=new THREE.InstancedMesh(confGeo,confMat,CONF_MAX);
+confettiMesh.setColorAt(0,new THREE.Color(1,1,1)); // Allocate instanceColor buffer!
+confettiMesh.frustumCulled=false;
+confettiMesh.count=0;
+scene.add(confettiMesh);
+const confettiList=[];
+const CONF_COLS=[
+  new THREE.Color('#ffd21f'), // Gold
+  new THREE.Color('#ff2a55'), // Neon Coral Red
+  new THREE.Color('#00d2d3'), // Cyan Turquoise
+  new THREE.Color('#10ac84'), // Emerald Green
+  new THREE.Color('#ff9f43'), // Tangerine Orange
+  new THREE.Color('#ff38cd'), // Hot Pink
+  new THREE.Color('#5f27cd'), // Electric Violet
+  new THREE.Color('#2e86de'), // Royal Blue
+  new THREE.Color('#ffffff'), // Sparkle White
+  new THREE.Color('#feca57')  // Sunshine Yellow
+];
+
+function fireStairCelebration(stepY,stepD){
+  tone(523,.10,'triangle',.15,659);
+  tone(784,.14,'square',.08,1047,.05);
+  shake=0.12;
+  const sideX=HALF+0.25;
+  const countPerSide=32; // Balanced, elegant confetti stream from each side!
+  [-sideX,sideX].forEach(cx=>{
+    const dir=cx<0?1:-1;
+    for(let i=0;i<countPerSide;i++){
+      if(confettiList.length>=CONF_MAX)confettiList.shift();
+      const col=CONF_COLS[Math.floor(Math.random()*CONF_COLS.length)];
+      const spd=9.5+Math.random()*4.5; // Graceful arc upward and outward
+      const angle=(Math.PI*0.42)+(Math.random()-0.5)*0.32;
+      const aspect=Math.random()<0.3?2.0:1.3;
+      confettiList.push({
+        x:cx+(Math.random()-0.5)*0.3,
+        y:stepY+0.15,
+        z:-stepD+(Math.random()-0.5)*1.2,
+        vx:dir*(Math.cos(angle)*spd*0.5+Math.random()*1.2),
+        vy:Math.sin(angle)*spd,
+        vz:(Math.random()-0.5)*2.8,
+        rx:Math.random()*6.28,
+        ry:Math.random()*6.28,
+        rz:Math.random()*6.28,
+        vrx:(Math.random()-0.5)*10,
+        vry:(Math.random()-0.5)*12,
+        vrz:(Math.random()-0.5)*10,
+        sx:0.9+Math.random()*0.4,
+        sy:(0.9+Math.random()*0.4)*aspect,
+        flutter:Math.random()*6.28,
+        flutterSpd:5.5+Math.random()*4.5,
+        floorY:Math.max(0,stepY-0.25),
+        col,
+        life:2.8+Math.random()*1.2
+      });
+    }
+    // Crisp, pleasant gold and white sparkle at popper origin
+    burst(cx,stepY+0.3,-stepD,new THREE.Color('#ffffff'),6,2.5,4.0);
+    burst(cx,stepY+0.3,-stepD,new THREE.Color('#ffd21f'),8,3.2,4.8);
+  });
+}
+function clearConfetti(){
+  confettiList.length=0;
+  confettiMesh.count=0;
+}
+function updateConfetti(dt){
+  let n=0;
+  for(let i=confettiList.length-1;i>=0;i--){
+    const c=confettiList[i];
+    c.life-=dt;
+    if(c.life<=0){confettiList.splice(i,1);continue;}
+    c.vy-=11.5*dt;
+    c.vy=Math.max(c.vy,-2.6); // Smooth floating paper aerodynamics
+    c.vx*=Math.pow(0.94,dt*60);
+    c.vz*=Math.pow(0.94,dt*60);
+    c.flutter+=dt*c.flutterSpd;
+    c.x+=(c.vx+Math.sin(c.flutter)*1.5)*dt;
+    c.y+=c.vy*dt;
+    c.z+=(c.vz+Math.cos(c.flutter*0.8)*0.9)*dt;
+    if(c.y<c.floorY){
+      c.y=c.floorY;
+      c.vy=0;
+      c.vx*=0.4;
+      c.vz*=0.4;
+      c.rx=Math.PI/2;
+    } else {
+      c.rx+=c.vrx*dt;
+      c.ry+=c.vry*dt;
+      c.rz+=c.vrz*dt;
+    }
+  }
+  for(const c of confettiList){
+    _p.set(c.x,c.y,c.z);
+    _e2.set(c.rx,c.ry,c.rz);
+    _q.setFromEuler(_e2);
+    const fade=Math.min(1,c.life*2.2);
+    _s.set(c.sx*fade,c.sy*fade,fade);
+    _m4.compose(_p,_q,_s);
+    confettiMesh.setMatrixAt(n,_m4);
+    confettiMesh.setColorAt(n,c.col);
+    n++;
+  }
+  const prevConfCount=confettiMesh.count;
+  confettiMesh.count=n;
+  if(n>0||prevConfCount>0){
+    confettiMesh.instanceMatrix.needsUpdate=true;
+    if(confettiMesh.instanceColor)confettiMesh.instanceColor.needsUpdate=true;
+  }
+}
+
+/* ================= BADGES ================= */
+function makeBadge(col,dark){
+  const c=document.createElement('canvas');c.width=256;c.height=128;const g=c.getContext('2d');
+  const tex=canvasTex(c);const mat=new THREE.SpriteMaterial({map:tex,depthTest:false,transparent:true,fog:false});
+  const sp=new THREE.Sprite(mat);sp.renderOrder=10;sp.scale.set(1.5,.75,1);scene.add(sp);
+  const b={sp,c,g,tex,val:-1,col,dark};setBadge(b,0);return b;
+}
+function setBadge(b,v){
+  if(b.val===v)return;b.val=v;const g=b.g;g.clearRect(0,0,256,128);
+  const txt=String(v);g.font='86px '+FONT;const w=Math.max(110,g.measureText(txt).width+56);const x=(256-w)/2;
+  g.fillStyle='rgba(0,0,0,.22)';rr(g,x,22,w,92,22);g.fill();
+  g.fillStyle=b.col;rr(g,x,14,w,92,22);g.fill();
+  g.lineWidth=6;g.strokeStyle='#fff';rr(g,x+3,17,w-6,86,20);g.stroke();
+  g.textAlign='center';g.textBaseline='middle';g.lineWidth=10;g.strokeStyle=b.dark;g.strokeText(txt,128,64);g.fillStyle='#fff';g.fillText(txt,128,64);
+  b.tex.needsUpdate=true;
+}
+function removeBadge(b){if(!b)return;scene.remove(b.sp);b.tex.dispose();b.sp.material.dispose();}
+
+function makeBossHPBar(){
+  const c=document.createElement('canvas');c.width=256;c.height=64;const g=c.getContext('2d');
+  const tex=canvasTex(c);
+  const mat=new THREE.SpriteMaterial({map:tex,depthTest:false,transparent:true,fog:false});
+  const sp=new THREE.Sprite(mat);sp.renderOrder=14;sp.scale.set(3.4,.85,1);scene.add(sp);
+  const b={sp,c,g,tex,val:-1};
+  setBossHPBar(b,1.0);
+  return b;
+}
+function setBossHPBar(b,ratio){
+  ratio=clamp(ratio,0,1);
+  if(Math.abs(b.val-ratio)<0.003&&b.val!==-1)return;
+  b.val=ratio;
+  const g=b.g;g.clearRect(0,0,256,64);
+  const x=16,y=14,w=224,h=36,r=18;
+  // White capsule border
+  g.fillStyle='#ffffff';rr(g,x,y,w,h,r);g.fill();
+  // Red background for missing health
+  const inX=x+4,inY=y+4,inW=w-8,inH=h-8,inR=r-4;
+  g.fillStyle='#e8352f';rr(g,inX,inY,inW,inH,inR);g.fill();
+  // Green active health fill
+  const fillW=Math.max(0,inW*ratio);
+  if(fillW>0){
+    g.save();
+    rr(g,inX,inY,inW,inH,inR);g.clip();
+    g.fillStyle='#2ecc71';g.fillRect(inX,inY,fillW,inH);
+    g.fillStyle='rgba(255,255,255,.35)';g.fillRect(inX,inY,fillW,inH*.45);
+    g.restore();
+  }
+  b.tex.needsUpdate=true;
+}
 
 /* ================= CONSTANTS ================= */
 const HALF=5,SPEED=9.2,SP=.23,GA=2.39996323,MAXV=500,EMAXV=200,STEPS=20,SH=.45,SDEP=1.35;
