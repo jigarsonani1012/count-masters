@@ -47,6 +47,48 @@ const fmtCost=c=>{
   return String(c);
 };
 
+/* ================= AUDIO ================= */
+let AC=null,master=null;
+function ensureAudio(){
+  if(!AC){
+    try{
+      AC=new (window.AudioContext||window.webkitAudioContext)();
+      master=AC.createGain();master.gain.value=.45;master.connect(AC.destination);
+    }catch(e){}
+  }
+  if(AC&&AC.state==='suspended'){
+    AC.resume().catch(()=>{});
+  }
+}
+const unlockAudio=()=>{ensureAudio();};
+['pointerdown','touchstart','click','keydown'].forEach(evt=>{window.addEventListener(evt,unlockAudio,{once:true,passive:true});});
+function tone(f,dur,type,vol,f2,delay){
+  if(!AC||!save.sound)return;
+  const t=AC.currentTime+(delay||0);const o=AC.createOscillator(),g=AC.createGain();
+  o.type=type||'sine';o.frequency.setValueAtTime(f,t);if(f2)o.frequency.exponentialRampToValueAtTime(f2,t+dur);
+  g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(vol||.2,t+.012);g.gain.exponentialRampToValueAtTime(.0001,t+dur);
+  o.connect(g);g.connect(master);o.start(t);o.stop(t+dur+.03);
+}
+let lastPop=0;
+function sPop(){if(time-lastPop<.04)return;lastPop=time;tone(380+Math.random()*420,.07,'triangle',.09,160);}
+function sGood(){tone(520,.09,'square',.07,780);tone(780,.12,'square',.07,1170,.07);}
+function sBad(){tone(300,.22,'sawtooth',.08,120);}
+function sCoin(){tone(1250,.07,'square',.05,1250);tone(1870,.14,'square',.05,1870,.06);}
+function sStep(i){tone(330*Math.pow(1.06,i),.1,'triangle',.12);}
+function sThud(){tone(110,.28,'sine',.35,40);}
+function sWin(){[523,659,784,1047].forEach((f,i)=>tone(f,.25,'square',.07,f,i*.12));tone(1047,.6,'triangle',.1,1047,.5);}
+function sCelebration(){
+  sThud();
+  tone(520,.09,'triangle',.16,880);
+  tone(880,.14,'square',.09,1320,.07);
+  tone(1320,.24,'triangle',.12,1760,.16);
+}
+function sLose(){[392,330,262,196].forEach((f,i)=>tone(f,.3,'triangle',.12,f*.97,i*.16));}
+function vib(ms){
+  if(!save.vib||!navigator.vibrate)return;
+  if(navigator.userActivation&&!navigator.userActivation.hasBeenActive)return;
+  try{navigator.vibrate(ms);}catch(e){}
+}
 
 /* ================= RENDERER / SCENE ================= */
 THREE.ColorManagement.legacyMode=false;
