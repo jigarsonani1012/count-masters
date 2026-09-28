@@ -1325,6 +1325,873 @@ function initMaterials(){
   M.finish=new THREE.MeshStandardMaterial({map:checkTex,roughness:.6,polygonOffset:true,polygonOffsetFactor:-1});
 }
 
+/* ================= LEVEL GENERATION ================= */
+function gateTex(s){
+  const c=document.createElement('canvas');c.width=470;c.height=270;const g=c.getContext('2d');
+  const gr=g.createLinearGradient(0,0,0,270);
+  if(s.good){gr.addColorStop(0,'rgba(90,175,255,.78)');gr.addColorStop(1,'rgba(30,110,240,.62)');}
+  else{gr.addColorStop(0,'rgba(255,110,95,.78)');gr.addColorStop(1,'rgba(230,40,35,.62)');}
+  g.fillStyle=gr;rr(g,6,6,458,258,26);g.fill();
+  g.lineWidth=9;g.strokeStyle='rgba(255,255,255,.95)';rr(g,8,8,454,254,24);g.stroke();
+  const sym=s.op==='x'?'×':s.op==='/'?'÷':s.op==='-'?'−':'+';
+  g.font='150px '+FONT;g.textAlign='center';g.textBaseline='middle';
+  g.lineWidth=12;g.strokeStyle=s.good?'rgba(10,50,140,.55)':'rgba(120,10,10,.55)';g.strokeText(sym+s.v,235,142);
+  g.fillStyle='#fff';g.fillText(sym+s.v,235,142);
+  return canvasTex(c);
+}
+function labelTex(txt,w,h,size,col,bg){
+  const c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d');
+  if(bg){g.fillStyle=bg;g.fillRect(0,0,w,h);}
+  g.font=size+'px '+FONT;g.textAlign='center';g.textBaseline='middle';g.lineWidth=size*.14;g.strokeStyle='rgba(0,0,0,.35)';g.strokeText(txt,w/2,h/2+2);g.fillStyle=col||'#fff';g.fillText(txt,w/2,h/2+2);
+  return canvasTex(c);
+}
+function applyOp(c,s){if(s.op==='+')return c+s.v;if(s.op==='-')return Math.max(0,c-s.v);if(s.op==='x')return c*s.v;return Math.floor(c/s.v);}
+
+function disposeLevel(){
+  if(!level)return;
+  scene.remove(level.group);
+  level.group.traverse(o=>{if(o.geometry&&!o.geometry.userData.shared)o.geometry.dispose();
+    if(o.material){const ms=Array.isArray(o.material)?o.material:[o.material];ms.forEach(m=>{if(m.userData.shared)return;if(m.map&&m.map!==checkTex)m.map.dispose();m.dispose();});}});
+  level.enemies.forEach(e=>removeBadge(e.badge));
+  if(level.kingBadge)removeBadge(level.kingBadge);
+  level=null;
+}
+
+
+function buildLevel(n){
+  disposeLevel();clearSplats();particles.length=0;debris.length=0;
+  Object.values(M).forEach(m=>m.userData.shared=true);
+
+  const actualN=n;
+  const L=150+Math.min(n-1,16)*10;
+  const endType=(n%3===0)?'boss':'stairs';
+
+  // Re-generate road traps & gate structure on 3rd attempt if user struggled
+  const retryTurn=(save.retries&&save.retries.level===actualN)?save.retries.count:0;
+  const isAltLayout=retryTurn>=2;
+  const seedShift=isAltLayout?((retryTurn-1)*4919+73):0;
+  const R=rng(actualN*7919+101+seedShift);const rf=(a,b)=>a+R()*(b-a);const ri=(a,b)=>Math.floor(rf(a,b+1));
+  const grp=new THREE.Group();scene.add(grp);
+  const lv={
+    n:actualN,
+    L,
+    endType,
+    group:grp,
+    gates:[],
+    enemies:[],
+    obstacles:[],
+    coins:[],
+    stairD:L+9,
+    kingD:L+9.8
+  };
+  level=lv;
+
+  const endD=endType==='stairs'?lv.stairD+2:lv.kingD-8.5;
+  // track (palette dynamically customized per level)
+  const tlen=endD+22;
+  const pal=getTrackPalette(actualN);
+  const eqTheme=getEquipmentTheme(pal);
+  lv.pal=pal;
+  lv.eqTheme=eqTheme;
+  if(M.trackSide)M.trackSide.color.set(pal.side);
+  if(M.pillar)M.pillar.color.set(pal.pillar||pal.side);
+  const curTrackTex=makeTrackTex(pal);
+  curTrackTex.repeat.set(1,tlen/10);
+  const tm=new THREE.MeshStandardMaterial({map:curTrackTex,roughness:.55});
+  const track=new THREE.Mesh(new THREE.BoxGeometry(HALF*2,1.2,tlen),[M.trackSide,M.trackSide,tm,M.trackSide,M.trackSide,M.trackSide]);
+  track.position.set(0,-.6,-(tlen/2-22));track.receiveShadow=true;grp.add(track);
+  [-1,1].forEach(s=>{const cb=new THREE.Mesh(new THREE.BoxGeometry(.52,.34,tlen),M.curb);cb.position.set(s*(HALF+.26),.04,track.position.z);cb.receiveShadow=true;cb.castShadow=true;grp.add(cb);
+    const ln=new THREE.Mesh(new THREE.BoxGeometry(.12,1.25,tlen),M.trackSide);ln.position.set(s*(HALF+.56),-.62,track.position.z);grp.add(ln);});
+  // environment atmosphere (sky, fog, lighting matching biome theme)
+  if(skyMat&&skyMat.uniforms){
+    skyMat.uniforms.top.value.copy(v3hex(pal.skyTop));
+    skyMat.uniforms.mid.value.copy(v3hex(pal.skyMid));
+    skyMat.uniforms.bot.value.copy(v3hex(pal.skyBot));
+  }
+  if(scene.fog){
+    scene.fog.color.set(pal.fog);
+    scene.background.set(pal.fog);
+    scene.fog.near = 18;
+    scene.fog.far = 85;
+  }
+  if(hemi){
+    hemi.color.set(pal.hemiSky||0xffffff);
+    hemi.groundColor.set(pal.hemiGround||0x80a4cc);
+  }
+  if(sun){
+    sun.color.set(pal.sunCol||0xfffaee);
+  }
+  if(cloudMat){
+    cloudMat.emissive.set(pal.cloudEmissive||0x8899aa);
+  }
+
+  // Ground Terrain vs Water
+  if(pal.groundType === 'water'){
+    for(let d=-10;d<endD+10;d+=26){[-1,1].forEach(s=>{const p=new THREE.Mesh(new THREE.CylinderGeometry(.7,.9,9,14),M.pillar);p.position.set(s*3,-5.6,-d);grp.add(p);});}
+    const curWaterTex=makeWaterTex(pal);
+    curWaterTex.repeat.set(40,(tlen+500)/20);
+    const water=new THREE.Mesh(new THREE.PlaneGeometry(800,tlen+500),new THREE.MeshStandardMaterial({map:curWaterTex,roughness:pal.waterRoughness||.18,metalness:pal.waterMetalness||.1,envMapIntensity:.8}));
+    water.rotation.x=-Math.PI/2;water.position.set(0,-9,-(tlen/2-22));water.receiveShadow=true;grp.add(water);lv.water=curWaterTex;
+  } else {
+    lv.water = null;
+    const groundGeo = new THREE.PlaneGeometry(800, tlen + 500);
+    const groundMat = new THREE.MeshStandardMaterial({
+      color: pal.groundColor || 0x3a7544,
+      roughness: pal.groundRoughness !== undefined ? pal.groundRoughness : 0.88,
+      metalness: 0.04
+    });
+    const ground = new THREE.Mesh(groundGeo, groundMat);
+    ground.rotation.x = -Math.PI / 2;
+    ground.position.set(0, -0.61, -(tlen / 2 - 22));
+    ground.receiveShadow = true;
+    grp.add(ground);
+
+    const allDecos = (pal.decos && pal.decos.length) ? pal.decos : ['tree', 'bush', 'rock'];
+    const nearPool = allDecos.filter(k => !LANDMARK_SET.has(k));
+    if(!nearPool.length) nearPool.push('rock');
+
+    let farPool = allDecos.filter(k => LANDMARK_SET.has(k));
+    if(!farPool.length){
+      if(allDecos.includes('bigcrystal')) farPool = ['bigcrystal'];
+      else if(allDecos.includes('atree')) farPool = ['atree'];
+      else if(allDecos.includes('tree')) farPool = ['tree'];
+      else farPool = ['mountain'];
+    }
+
+    for(let sd = 10; sd < endD - 12; sd += 11){
+      [-1, 1].forEach((side, sIdx) => {
+        const seed = Math.sin(sd * 19.3 + sIdx * 37.7);
+        if(seed > -0.65){
+          const dIdx = Math.floor(Math.abs(seed * 100)) % nearPool.length;
+          const kind = nearPool[dIdx];
+          const minClear = SCENERY_CLEARANCE[kind] || 3.0;
+          const distOffset = minClear + Math.abs(Math.sin(sd * 3.7 + sIdx * 1.9)) * 3.2;
+          const xPos = side * (HALF + distOffset);
+          const zPos = -sd + (Math.sin(sd * 5.1 + sIdx) * 0.8);
+          grp.add(makeScenery(kind, xPos, zPos, -0.61, pal));
+        }
+      });
+    }
+
+    for(let sd = 18; sd < endD - 24; sd += 26){
+      [-1, 1].forEach((side, sIdx) => {
+        const seed = Math.sin(sd * 31.7 + sIdx * 53.1);
+        if(seed > -0.35){
+          const farKind = farPool[Math.floor(Math.abs(seed * 50)) % farPool.length];
+          const minClear = SCENERY_CLEARANCE[farKind] || 12.0;
+          const farDist = minClear + Math.abs(Math.cos(sd * 1.7 + sIdx * 2.3)) * 14.0;
+          const xPos = side * (HALF + farDist);
+          const zPos = -sd;
+          grp.add(makeScenery(farKind, xPos, zPos, -0.61, pal));
+        }
+      });
+    }
+  }
+  
+  applyThemeUI(pal, actualN);
+  if(ambientWeather)ambientWeather.set(pal.weather);
+
+
+  // start & finish
+  const outerX = HALF + 0.26;
+  const fin=new THREE.Mesh(new THREE.PlaneGeometry(outerX*2,1.2),M.finish);fin.rotation.x=-Math.PI/2;fin.position.set(0,.006,-L);grp.add(fin);
+  [-1,1].forEach(s=>{const p=new THREE.Mesh(new THREE.CylinderGeometry(.13,.13,3.6,12),eqTheme.hazardMat);p.position.set(s*outerX,1.8,-L);p.castShadow=true;grp.add(p);});
+  const ban=new THREE.Mesh(new THREE.BoxGeometry(outerX*2+.3,.7,.12),new THREE.MeshStandardMaterial({map:labelTex('FINISH',512,48,40,'#fff',pal.uiAccent||'#2a72f0'),roughness:.5}));
+  ban.position.set(0,3.3,-L);ban.castShadow=true;grp.add(ban);
+
+  // content
+  let B=startCount();const gb=gateBonus();
+  const levTier=Math.min(8,actualN-1); // Scales smoothly across levels without a premature hard choke
+  let d=26,i=0,last='';
+  let gateEncounter=0,lastMultEncounter=-99;
+  const baseObs=['cleaver','saw','spinner','roller'];
+  if(actualN>=2)baseObs.push('hammer');
+  if(actualN>=3)baseObs.push('spinner2');
+  let coneTrapPlaced=false;
+  let lastObsType='';
+
+  while(d<L-24){
+    let type;
+    if(i===0)type='gates';
+    else if(i===1)type='obstacle'; // Guaranteed Guillotine Cleaver Chopper immediately after opening gate!
+    else if(last==='gates'){
+      const r=R();
+      if(d>26&&r<.60)type='enemy';
+      else if(r<.90)type='obstacle';
+      else type='coins';
+    }
+    else if(last==='obstacle'){
+      type=R()<.50?'gates':'enemy';
+    }
+    else if(last==='enemy'){
+      type=R()<.65?'gates':'obstacle';
+    }
+    else type=R()<.60?'gates':'obstacle';
+    if(type==='gates'){
+      let hasMultInPair=false;
+      // Allow multiplier only if cooldown is satisfied (not back-to-back) and crowd is not already oversized
+      const allowMult=(gateEncounter-lastMultEncounter>=2)&&(B<40);
+
+      const good=(canBeMult=true)=>{
+        // Multipliers: reduced frequency so crowd doesn't balloon into a massive overwhelming army
+        // Strictly modest x2 (and rare x3 only when crowd is tiny <= 12)
+        if(canBeMult&&!hasMultInPair&&allowMult&&R()<0.22){
+          hasMultInPair=true;
+          const mVal=(B<=12&&R()<0.25)?3:2;
+          return {op:'x', v:mVal, good:true};
+        }
+        // Addition gates: scale smoothly with level and distance, steady and balanced
+        const minAdd=8+levTier*2; // lvl 1: 8, lvl 2: 10, lvl 3: 12, lvl 5: 16...
+        const maxAdd=18+levTier*3+Math.min(14,Math.floor(d/24)*2);
+        const baseV=clamp(ri(minAdd,maxAdd)+gb,minAdd,48);
+        return {op:'+', v:baseV, good:true};
+      };
+      const bad=()=>{
+        if(B>=20&&R()<0.30)return {op:'/', v:2, good:false};
+        const maxSub=Math.min(26,12+levTier*2);
+        const subV=clamp(Math.round(B*rf(0.18,0.30)),4,maxSub);
+        return {op:'-', v:subV, good:false};
+      };
+      const t=R();let a,b;
+      if(t<.60){
+        a=good(true);
+        b=bad();
+      }else if(t<.92){
+        a=good(true);
+        b=good(!hasMultInPair); // Never allow both gates in a pair to be multipliers!
+      }else{
+        a=good(true);
+        b=null;
+      }
+      if(hasMultInPair)lastMultEncounter=gateEncounter;
+      gateEncounter++;
+
+      if(R()<.5){const tmp=a;a=b;b=tmp;}
+      lv.gates.push(makeGates(grp,d,[a,b],eqTheme));
+      B=Math.max(...[a,b].filter(Boolean).map(s=>applyOp(B,s)));
+      if(R()<.4){const cx=[-2.6,2.6][ri(0,1)];addCoins(grp,lv,d+5,cx,4);}
+      d+=18;
+    }else if(type==='enemy'){
+      // Fair & exciting enemy squad size (player comfortably outnumbers and wins!):
+      // Level 1: 10 to 16
+      // Level 2: 12 to 19
+      // Level 3: 14 to 22
+      // Level 4: 16 to 25
+      // Level 5+: 18 to 28 (capped at 32 max, cleanly beatable!)
+      const levCap = Math.min(5, actualN - 1);
+      const baseMin = 10 + levCap * 2;
+      const baseMax = 16 + levCap * 3;
+      // Safety guarantee: capped at ~55% of player army (B), ensuring player always wins with survivors!
+      const fairMaxFromB = Math.max(6, Math.floor(B * 0.55));
+      const k = clamp(ri(baseMin, baseMax), 6, Math.min(32, fairMaxFromB));
+      B = Math.max(6, B - k);
+      lv.enemies.push(makeEnemy(d+4, rf(-1.2, 1.2), k));
+      d+=20;
+    }else if(type==='obstacle'){
+      // Perfectly balanced obstacle distribution:
+      // Avoid repeating the exact same obstacle consecutively.
+      // coneTrap has an equal 1-in-N weight alongside all other active traps,
+      // appears before the ending stretch (d < L - 48), and spawns at most once per level.
+      const pool = baseObs.filter(t => t !== lastObsType);
+      const allowCone = !coneTrapPlaced && (d < L - 48);
+      const candidates = allowCone ? [...pool, 'coneTrap'] : pool;
+      const ot = candidates[ri(0, candidates.length - 1)];
+      if(ot === 'coneTrap') coneTrapPlaced = true;
+      lastObsType = ot;
+
+      lv.obstacles.push(makeObstacle(grp,ot,d+3,R,eqTheme));
+      B=Math.round(B*.85);
+      d+=18;
+    }else{
+      const cx=[-3,0,3][ri(0,2)];
+      addCoins(grp,lv,d,cx,6);
+      d+=12;
+    }
+    last=type;i++;
+  }
+
+  // Guaranteed climax trap right before finish line:
+  // Chopper dual cleavers, spiked roller, or rotating bar (classic climax traps only; new equipment never appears here)
+  // Challenges & trims down wide crowds so they don't enter the stairs with an overwhelming horde!
+  const endTrapPool = ['cleaver2', 'roller', 'spinner'];
+  if(actualN >= 2) endTrapPool.push('cleaver2', 'roller');
+  const chosenEndTrap = endTrapPool[ri(0, endTrapPool.length - 1)];
+  const endTrapD = L - 12;
+  lv.obstacles.push(makeObstacle(grp, chosenEndTrap, endTrapD, R, eqTheme));
+  B = Math.max(1, Math.round(B * 0.55));
+
+  const tier=getBossTier(actualN);
+  lv.bossTier=tier;
+  lv.bossHP=Math.max(65,Math.round(Math.min(B,160)*(1.2*tier.hpMult))+25*(Math.floor((actualN-1)/3)));
+  if(endType==='stairs')buildStairs(grp,lv);else buildBoss(grp,lv);
+  if(typeof renderer!=='undefined'&&renderer&&scene&&camera)renderer.compile(scene,camera);
+  return lv;
+}
+
+function makeGates(grp,d,sides,eqTheme){
+  eqTheme = eqTheme || (level ? level.eqTheme : null) || getEquipmentTheme(TRACK_PALETTES[0]);
+  const g={d,sides:[],used:false,fade:0,chosen:-1};
+  const outerX = HALF + 0.26;
+  const gw = outerX;
+  const geo=new THREE.PlaneGeometry(gw - 0.28, 2.7);
+  sides.forEach((s,idx)=>{
+    if(!s){g.sides.push(null);return;}
+    const x=idx===0?-gw/2:gw/2;
+    const mat=new THREE.MeshBasicMaterial({map:gateTex(s),transparent:true,depthWrite:false,side:THREE.DoubleSide,toneMapped:false});
+    const pm=new THREE.Mesh(geo,mat);pm.position.set(x,1.5,-d);pm.renderOrder=2;grp.add(pm);
+    const top=new THREE.Mesh(new THREE.BoxGeometry(gw + 0.1,.16,.16),eqTheme.frameMat);top.position.set(x,2.9,-d);top.castShadow=true;grp.add(top);
+    g.sides.push(Object.assign({},s,{mesh:pm,x}));
+  });
+  const px=new Set();if(g.sides[0]){px.add(-outerX);px.add(0);}if(g.sides[1]){px.add(0);px.add(outerX);}
+  [...px].forEach(x=>{
+    const p=new THREE.Mesh(new THREE.CylinderGeometry(.12,.14,3,12),M.post);p.position.set(x,1.5,-d);p.castShadow=true;grp.add(p);
+    const ring=new THREE.Mesh(new THREE.CylinderGeometry(.15,.15,.2,12),eqTheme.accentMat);ring.position.set(x,2.7,-d);grp.add(ring);
+    const cap=new THREE.Mesh(new THREE.SphereGeometry(.2,12,8),eqTheme.accentMat);cap.position.set(p.position.x,3.05,-d);grp.add(cap);
+  });
+  return g;
+}
+const coinGeo=new THREE.CylinderGeometry(.34,.34,.08,24);coinGeo.rotateX(Math.PI/2);coinGeo.userData.shared=true;
+function addCoins(grp,lv,d,x,n){
+  for(let i=0;i<n;i++){const m=new THREE.Mesh(coinGeo,M.gold);m.position.set(x,.62,-(d+i*1.6));m.castShadow=true;grp.add(m);lv.coins.push({d:d+i*1.6,x,mesh:m,taken:false,t:0});}
+}
+function makeEnemy(d,x,k){
+  const e={d,x,count:k,members:[],R:SP*Math.sqrt(Math.min(k,EMAXV))+.25,alive:true,rush:false,badge:makeBadge('#ee3a32','#7a1010')};
+  syncGroup(e.members,k,EMAXV,true);setBadge(e.badge,k);return e;
+}
+function repackSlots(members){
+  const N=members.length;
+  if(N<=1){if(N===1){members[0].tx=0;members[0].tz=0;}return;}
+  const unassigned=members.slice();
+  for(let i=0;i<N;i++){
+    const sx=SX[i],sz=SZ[i];
+    let bestIdx=0,bestDistSq=1e9;
+    for(let j=0;j<unassigned.length;j++){
+      const m=unassigned[j];
+      const dx=m.ox-sx,dz=m.oz-sz;
+      const d2=dx*dx+dz*dz;
+      if(d2<bestDistSq){bestDistSq=d2;bestIdx=j;}
+    }
+    const chosen=unassigned[bestIdx];
+    chosen.tx=sx;
+    chosen.tz=sz;
+    unassigned[bestIdx]=unassigned[unassigned.length-1];
+    unassigned.pop();
+  }
+}
+function triggerSlowRegroup(delay,duration){
+  crowd.needsRepack=true;
+  crowd.repackDelay=Math.max(crowd.repackDelay||0,delay||0.32);
+  crowd.slowRegroupTime=Math.max(crowd.slowRegroupTime||0,duration||0.9);
+}
+function syncGroup(arr,count,maxv,instant){
+  const want=Math.min(count,maxv);
+  const wasN=arr.length;
+  while(arr.length<want){
+    const i=arr.length;
+    const tx=SX[i]||0,tz=SZ[i]||0;
+    arr.push({tx,tz,ox:tx,oz:tz,ph:Math.random()*6.28,sc:instant?1:0,fighting:false});
+  }
+  while(arr.length>want)arr.pop();
+  if(arr.length!==wasN&&!instant)repackSlots(arr);
+}
+
+/* ================= SHARED TRAP ASSETS & PRE-COMPILED MATERIALS ================= */
+const C_GREEN = new THREE.Color('#22c55e');
+const C_YELLOW = new THREE.Color('#facc15');
+const C_DUST = new THREE.Color('#94a3b8');
+
+const TRAP_ASSETS = (function(){
+  const mkMat = (p) => { const m = new THREE.MeshStandardMaterial(p); m.userData.shared = true; return m; };
+  const mkBasic = (p) => { const m = new THREE.MeshBasicMaterial(p); m.userData.shared = true; return m; };
+
+  // Geometries
+  const coneGeo = new THREE.ConeGeometry(0.18, 0.85, 12);
+  coneGeo.translate(0, 0.425, 0);
+  coneGeo.userData.shared = true;
+
+  const collarGeo = new THREE.CylinderGeometry(0.24, 0.28, 0.04, 14);
+  collarGeo.userData.shared = true;
+  const btnBaseGeo = new THREE.CylinderGeometry(0.88, 0.98, 0.08, 28);
+  btnBaseGeo.userData.shared = true;
+
+  const btnPlungerGeo = new THREE.CylinderGeometry(0.68, 0.74, 0.16, 28);
+  btnPlungerGeo.userData.shared = true;
+
+  const waveGeo = new THREE.RingGeometry(0.88, 1.08, 32);
+  waveGeo.rotateX(-Math.PI / 2);
+  waveGeo.userData.shared = true;
+
+  return {
+    coneGeo, collarGeo, btnBaseGeo, btnPlungerGeo, waveGeo,
+
+    // Materials
+    btnBaseMat: mkMat({color:'#ffffff', roughness:0.35, metalness:0.1}),
+    btnIdleMat: mkMat({color: '#22c55e', roughness: 0.35, emissive: '#15803d', emissiveIntensity: 0.25}),
+    btnActiveMat: mkMat({color: '#4ade80', roughness: 0.2, emissive: '#22c55e', emissiveIntensity: 0.95}),
+    waveMat: mkBasic({color: '#22c55e', transparent: true, opacity: 0.0, depthWrite: false})
+  };
+})();
+
+/* ================= OBSTACLES ================= */
+function makeObstacle(grp,type,d,R,eqTheme){
+  eqTheme = eqTheme || (level ? level.eqTheme : null) || getEquipmentTheme(TRACK_PALETTES[0]);
+  const o={type,d,g:new THREE.Group()};o.g.position.set(0,0,-d);grp.add(o.g);
+  if(type==='spinner'||type==='spinner2'){
+    const px=type==='spinner2'?(R()<.5?-2.4:2.4):0;const len=type==='spinner2'?2.6:4.4;
+    o.px=px;o.len=len;o.spd=(R()<.5?-1:1)*(type==='spinner2'?2.8:2.1);
+    const base=new THREE.Mesh(new THREE.CylinderGeometry(.55,.65,.18,20),eqTheme.frameMat);base.position.set(px,.09,0);base.castShadow=true;base.receiveShadow=true;o.g.add(base);
+    const ring=new THREE.Mesh(new THREE.TorusGeometry(.42,.035,8,24),eqTheme.accentMat);ring.rotation.x=Math.PI/2;ring.position.set(px,.18,0);o.g.add(ring);
+    const pole=new THREE.Mesh(new THREE.CylinderGeometry(.2,.22,.75,16),M.metal);pole.position.set(px,.45,0);pole.castShadow=true;o.g.add(pole);
+    const rot=new THREE.Group();rot.position.set(px,.48,0);o.g.add(rot);
+    const bar=new THREE.Mesh(new THREE.CylinderGeometry(.15,.15,len*2,16),eqTheme.stripeMat);bar.rotation.z=Math.PI/2;bar.castShadow=true;rot.add(bar);
+    [-1,1].forEach(s=>{
+      const c=new THREE.Mesh(new THREE.SphereGeometry(.2,12,10),eqTheme.accentMat);c.position.x=s*len;c.castShadow=true;rot.add(c);
+      const tipSpike=new THREE.Mesh(new THREE.ConeGeometry(.08,.22,8),eqTheme.spikeMat);tipSpike.rotation.z=-s*Math.PI/2;tipSpike.position.x=s*(len+.18);tipSpike.castShadow=true;rot.add(tipSpike);
+    });
+    const hub=new THREE.Mesh(new THREE.CylinderGeometry(.28,.28,.34,16),eqTheme.accentMat);rot.add(hub);
+    const hubCap=new THREE.Mesh(new THREE.CylinderGeometry(.18,.18,.38,16),eqTheme.frameMat);rot.add(hubCap);
+    o.rot=rot;o.a=R()*6.28;
+    o.update=(t,dt)=>{o.a+=o.spd*dt;rot.rotation.y=o.a;};
+    o.hit=(x,dd)=>{const dx=x-px,dz=-(dd-d);const c=Math.cos(o.a),s=-Math.sin(o.a);const along=dx*c+dz*s;const perp=Math.abs(-dx*s+dz*c);
+      return(Math.abs(along)<len+.15&&perp<.32)||(dx*dx+dz*dz<.3);};
+  }else if(type==='saw'){
+    // Authentic Ground Buzz Saw Slots (matching Count Masters reference image)
+    // Bank of floor saw slots: NEVER in the middle! Clustered along the curb with even spacing
+    const side = (R() < 0.5) ? -1 : 1;
+    // Track half-width HALF=5: outer saw reaches ±4.3 (right near curb), spaced 1.7 units apart
+    const xs = (side < 0) ? [-4.3, -2.6, -0.9] : [0.9, 2.6, 4.3];
+    o.saws=[];
+    o.side=side;
+    o.spd=20+R()*6;
+
+    // 1. Shared circular buzz saw blade geometry with sharp triangular teeth
+    const sh=new THREE.Shape();
+    const T=18;
+    const rOuter=0.82;
+    const rInner=0.64;
+    for(let k=0;k<T;k++){
+      const a1=(k/T)*Math.PI*2;
+      const a2=((k+0.65)/T)*Math.PI*2;
+      const a3=((k+1.0)/T)*Math.PI*2;
+      if(k===0)sh.moveTo(Math.cos(a1)*rInner,Math.sin(a1)*rInner);
+      sh.lineTo(Math.cos(a2)*rOuter,Math.sin(a2)*rOuter);
+      sh.lineTo(Math.cos(a3)*rInner,Math.sin(a3)*rInner);
+    }
+    sh.closePath();
+    const hole=new THREE.Path();hole.absarc(0,0,0.16,0,Math.PI*2,true);sh.holes.push(hole);
+    const sawGeo=new THREE.ExtrudeGeometry(sh,{depth:0.05,bevelEnabled:true,bevelSize:0.012,bevelThickness:0.012,bevelSegments:1});
+    sawGeo.translate(0,0,-0.025);
+
+    // Bezel border material (clean white raised rim around slot on track surface)
+    const bezelMat=new THREE.MeshStandardMaterial({color:'#ffffff',roughness:0.35});
+    // Dark recessed slot cavity
+    const cavityMat=new THREE.MeshStandardMaterial({color:'#242c36',roughness:0.85});
+
+    xs.forEach((sx,sIdx)=>{
+      const slotGroup=new THREE.Group();
+      slotGroup.position.set(sx,0,0);
+      o.g.add(slotGroup);
+
+      // White raised bezel border rim on road surface
+      const bezel=new THREE.Mesh(new THREE.BoxGeometry(0.84,0.04,1.8),bezelMat);
+      bezel.position.set(0,0.02,0);
+      bezel.castShadow=true;bezel.receiveShadow=true;
+      slotGroup.add(bezel);
+
+      // Dark recessed floor slot opening
+      const cavity=new THREE.Mesh(new THREE.BoxGeometry(0.48,0.07,1.48),cavityMat);
+      cavity.position.set(0,0.025,0);
+      slotGroup.add(cavity);
+
+      // Axle pin through center
+      const axle=new THREE.Mesh(new THREE.CylinderGeometry(0.08,0.08,0.44,14),eqTheme.frameMat);
+      axle.rotation.z=Math.PI/2;
+      axle.position.set(0,0.22,0);
+      slotGroup.add(axle);
+
+      // Distinct Red / Accent circular bearing hub caps on BOTH sides (matching reference image)
+      [-0.15,0.15].forEach(ox=>{
+        const cap=new THREE.Mesh(new THREE.CylinderGeometry(0.16,0.16,0.08,16),eqTheme.accentMat);
+        cap.rotation.z=Math.PI/2;
+        cap.position.set(ox,0.22,0);
+        cap.castShadow=true;
+        slotGroup.add(cap);
+      });
+
+      // Spinning Buzz Saw Disc Assembly (oriented in Y-Z plane, rotating around X)
+      const spinner=new THREE.Group();
+      spinner.position.set(0,0.22,0);
+      slotGroup.add(spinner);
+
+      // The themed saw blade mesh
+      const bladeMesh=new THREE.Mesh(sawGeo,eqTheme.bladeMat);
+      bladeMesh.rotation.y=Math.PI/2;
+      bladeMesh.castShadow=true;
+      spinner.add(bladeMesh);
+
+      // Center Hub on the blade disc
+      const hub=new THREE.Mesh(new THREE.CylinderGeometry(0.24,0.24,0.09,18),eqTheme.frameMat);
+      hub.rotation.z=Math.PI/2;
+      spinner.add(hub);
+
+      o.saws.push({
+        x:sx,
+        spinner,
+        spinSpeed:o.spd+(sIdx%2?2.5:-1.5)
+      });
+    });
+
+    o.update=(t,dt)=>{
+      for(let s of o.saws){
+        s.spinner.rotation.x-=dt*s.spinSpeed;
+      }
+    };
+
+    o.hit=(x,dd)=>{
+      if(Math.abs(dd-d)>0.74)return false;
+      for(let s of o.saws){
+        if(Math.abs(x-s.x)<0.30)return true;
+      }
+      return false;
+    };
+  }else if(type==='roller'){
+    const cx=R()<.5?-2.45:2.45;o.cx=cx;
+    const frame=new THREE.Group();frame.position.x=cx;o.g.add(frame);
+    [-1,1].forEach(s=>{
+      const p=new THREE.Mesh(new THREE.BoxGeometry(.24,.98,.54),eqTheme.frameMat);p.position.set(s*2.45,.47,0);p.castShadow=true;frame.add(p);
+      const dec=new THREE.Mesh(new THREE.BoxGeometry(.26,.2,.56),eqTheme.accentMat);dec.position.set(s*2.45,.75,0);frame.add(dec);
+    });
+    const roll=new THREE.Group();roll.position.y=.55;frame.add(roll);
+    const cyl=new THREE.Mesh(new THREE.CylinderGeometry(.42,.42,4.6,20),eqTheme.hazardMat);cyl.rotation.z=Math.PI/2;cyl.castShadow=true;roll.add(cyl);
+    const cone=new THREE.ConeGeometry(.1,.34,8);
+    for(let k=0;k<7;k++)for(let j=0;j<6;j++){const th=j/6*Math.PI*2+(k%2)*.5;const sp=new THREE.Mesh(cone,eqTheme.spikeMat);sp.position.set(-2+k*.66,Math.cos(th)*.52,Math.sin(th)*.52);sp.rotation.x=th;sp.castShadow=true;roll.add(sp);}
+    o.roll=roll;o.update=(t,dt)=>{roll.rotation.x-=dt*5;};
+    o.hit=(x,dd)=>Math.abs(dd-d)<.75&&Math.abs(x-cx)<2.45;
+  }else if(type==='hammer'){
+    const PY=5.7,LEN=4.85;
+    [-1,1].forEach(s=>{
+      const p=new THREE.Mesh(new THREE.BoxGeometry(.34,PY+.4,.34),eqTheme.frameMat);p.position.set(s*(HALF+.15),(PY+.4)/2-.1,0);p.castShadow=true;o.g.add(p);
+      const band=new THREE.Mesh(new THREE.BoxGeometry(.38,.3,.38),eqTheme.accentMat);band.position.set(s*(HALF+.15),PY*.6,0);o.g.add(band);
+    });
+    const cb=new THREE.Mesh(new THREE.BoxGeometry(HALF*2+.6,.34,.34),eqTheme.frameMat);cb.position.y=PY+.1;cb.castShadow=true;o.g.add(cb);
+    const piv=new THREE.Group();piv.position.y=PY;o.g.add(piv);
+    const gearBox=new THREE.Mesh(new THREE.CylinderGeometry(.32,.32,.42,16),eqTheme.accentMat);gearBox.rotation.z=Math.PI/2;piv.add(gearBox);
+    const arm=new THREE.Mesh(new THREE.CylinderGeometry(.09,.09,LEN,10),M.metal);arm.position.y=-LEN/2;arm.castShadow=true;piv.add(arm);
+    const head=new THREE.Mesh(new THREE.CylinderGeometry(.62,.62,1.7,22),eqTheme.hazardMat);head.rotation.z=Math.PI/2;head.position.y=-LEN;head.castShadow=true;piv.add(head);
+    [-1,1].forEach(s=>{
+      const c=new THREE.Mesh(new THREE.CylinderGeometry(.66,.66,.14,22),eqTheme.accentMat);c.rotation.z=Math.PI/2;c.position.set(s*.86,-LEN,0);piv.add(c);
+      const bolt=new THREE.Mesh(new THREE.ConeGeometry(.14,.2,8),eqTheme.spikeMat);bolt.rotation.z=-s*Math.PI/2;bolt.position.set(s*.95,-LEN,0);piv.add(bolt);
+    });
+    o.spd=1.7+R()*.5;o.ph=R()*6.28;o.hx=0;o.hy=PY-LEN;
+    o.update=(t)=>{const a=1.15*Math.sin(t*o.spd+o.ph);piv.rotation.z=a;o.hx=Math.sin(a)*LEN;o.hy=PY-Math.cos(a)*LEN;};
+    o.hit=(x,dd)=>Math.abs(dd-d)<.7&&Math.abs(x-o.hx)<.95&&o.hy<1.5;
+  }else if(type==='cleaver'||type==='cleaver2'){
+    // Authentic Side Guillotine Cleaver Chopper (as in Count Masters)
+    const isDual=(type==='cleaver2')||(R()<0.45);
+    const primarySide=(R()<0.5)?-1:1;
+    const sides=isDual?[-1,1]:[primarySide];
+    o.sides=sides;
+    o.arms=[];
+    o.spd=1.65+R()*0.45;
+    o.basePh=R()*Math.PI*2;
+    const curPal=(level&&level.pal)?level.pal:getTrackPalette(level?level.n:1);
+
+    sides.forEach((side,idx)=>{
+      const mountX=side*(HALF+0.22);
+      const pivotY=1.65;
+      const ph=o.basePh+(isDual?idx*Math.PI:0);
+
+      // 1. Sleek Vertical Mounting Bracket on track curb
+      const bracketPost=new THREE.Mesh(new THREE.BoxGeometry(0.36,2.2,0.62),eqTheme.frameMat);
+      bracketPost.position.set(mountX,0.75,0);
+      bracketPost.castShadow=true;bracketPost.receiveShadow=true;
+      o.g.add(bracketPost);
+
+      // Rounded Pivot Bracket Ears
+      [-0.22,0.22].forEach(oz=>{
+        const ear=new THREE.Mesh(new THREE.CylinderGeometry(0.32,0.32,0.12,20),eqTheme.frameMat);
+        ear.rotation.x=Math.PI/2;
+        ear.position.set(mountX,pivotY,oz);
+        ear.castShadow=true;
+        o.g.add(ear);
+      });
+
+      // Steel Pivot Bolt Pin through both bracket ears
+      const pin=new THREE.Mesh(new THREE.CylinderGeometry(0.13,0.13,0.64,20),eqTheme.spikeMat);
+      pin.rotation.x=Math.PI/2;
+      pin.position.set(mountX,pivotY,0);
+      pin.castShadow=true;
+      o.g.add(pin);
+
+      [-0.33,0.33].forEach(oz=>{
+        const cap=new THREE.Mesh(new THREE.CylinderGeometry(0.18,0.18,0.05,16),eqTheme.accentMat);
+        cap.rotation.x=Math.PI/2;
+        cap.position.set(mountX,pivotY,oz);
+        o.g.add(cap);
+      });
+
+      // 2. Articulated Swinging Cleaver Arm Group (Rotates around Z at pivot point)
+      const armPiv=new THREE.Group();
+      armPiv.position.set(mountX,pivotY,0);
+      o.g.add(armPiv);
+
+      // Pivot Connector Hub between ears
+      const hub=new THREE.Mesh(new THREE.CylinderGeometry(0.26,0.26,0.32,20),eqTheme.frameMat);
+      hub.rotation.x=Math.PI/2;
+      armPiv.add(hub);
+
+      // Arm Assembly
+      const bladeArm=new THREE.Group();
+      armPiv.add(bladeArm);
+
+      // Dark steel neck shaft (between hinge and blade)
+      const neckLen=1.05;
+      const neck=new THREE.Mesh(new THREE.BoxGeometry(neckLen,0.26,0.26),eqTheme.frameMat);
+      neck.position.set(-side*(neckLen/2+0.16),0,0);
+      neck.castShadow=true;
+      bladeArm.add(neck);
+
+      // Lower Accent Collar / Ring Band (Themed accent)
+      const lowerBand=new THREE.Mesh(new THREE.BoxGeometry(0.18,0.38,0.38),eqTheme.accentMat);
+      lowerBand.position.set(-side*(neckLen+0.16),0,0);
+      lowerBand.castShadow=true;
+      bladeArm.add(lowerBand);
+
+      // Heavy Rectangular Blade Spine / Back Bar (Themed frame/steel)
+      const spineLen=3.5;
+      const spine=new THREE.Mesh(new THREE.BoxGeometry(spineLen,0.44,0.34),eqTheme.frameMat);
+      spine.position.set(-side*(neckLen+0.18+spineLen/2),0,0);
+      spine.castShadow=true;
+      bladeArm.add(spine);
+
+      // Outer Tip Accent Cap (Themed accent)
+      const tipCap=new THREE.Mesh(new THREE.BoxGeometry(0.2,0.46,0.36),eqTheme.accentMat);
+      tipCap.position.set(-side*(neckLen+0.18+spineLen+0.08),0,0);
+      tipCap.castShadow=true;
+      bladeArm.add(tipCap);
+
+      // Wide Stylized Cleaver / Chopper Blade (Themed blade material: amber bronze in desert, cryo cyan in snow, etc.)
+      const bladeW=1.18;
+      const bladeMesh=new THREE.Mesh(new THREE.BoxGeometry(spineLen-0.1,bladeW,0.08),eqTheme.bladeMat);
+      bladeMesh.position.set(-side*(neckLen+0.18+spineLen/2),-bladeW/2-0.18,0);
+      bladeMesh.castShadow=true;
+      bladeArm.add(bladeMesh);
+
+      // Polished Razor-Sharp Cutting Bevel Edge Strip along bottom
+      const edgeBevel=new THREE.Mesh(
+        new THREE.BoxGeometry(spineLen-0.04,0.12,0.12),
+        new THREE.MeshStandardMaterial({color:'#ffffff',metalness:0.95,roughness:0.1})
+      );
+      edgeBevel.position.set(-side*(neckLen+0.18+spineLen/2),-bladeW-0.18+0.05,0);
+      edgeBevel.castShadow=true;
+      bladeArm.add(edgeBevel);
+
+      o.arms.push({
+        side,
+        mountX,
+        armPiv,
+        ph,
+        kUp:0,
+        lastChop:false
+      });
+    });
+
+    o.update=(t,dt)=>{
+      o.arms.forEach(arm=>{
+        const cycle=(((t*o.spd+arm.ph)%(Math.PI*2))+Math.PI*2)%(Math.PI*2)/(Math.PI*2);
+        let kUp;
+        if(cycle<0.36){
+          // 1. Fully upright at 90° (standing completely vertical straight up in line with post)
+          kUp=1.0;
+        }else if(cycle<0.44){
+          // 2. Cocking / Wind-up: tilts back slightly (~94°) like someone pulling back before a heavy throw
+          const p=(cycle-0.36)/0.08;
+          kUp=1.0+Math.sin(p*Math.PI)*0.045;
+        }else if(cycle<0.52){
+          // 3. THE THROW / SLAM: rapid, forceful downward throw with cubic acceleration
+          const p=(cycle-0.44)/0.08;
+          kUp=(1.0-(p*p*p));
+        }else if(cycle<0.57){
+          // 4. Ground impact micro-shock: heavy blade hits the road and settles instantly
+          const p=(cycle-0.52)/0.05;
+          kUp=Math.sin(p*Math.PI)*0.03*Math.exp(-p*3);
+        }else if(cycle<0.70){
+          // 5. Resting flat down across the road surface (kUp = 0, completely horizontal)
+          kUp=0.0;
+        }else{
+          // 6. Smoothly pulls back UP to full 90° vertical
+          const p=(cycle-0.70)/0.30;
+          kUp=p*p*(3-2*p);
+        }
+        arm.kUp=Math.max(0,kUp);
+
+        // FULL 90 DEGREES (Math.PI / 2): stands completely vertical straight up when kUp=1
+        // and lands completely horizontal flat across the road when kUp=0
+        const maxAngle=Math.PI*0.5;
+        const angle=-arm.side*maxAngle*arm.kUp;
+        arm.armPiv.rotation.z=angle;
+
+        const isChop=(arm.kUp<0.05&&cycle>=0.50&&cycle<0.60);
+        if(isChop&&!arm.lastChop){
+          arm.lastChop=true;
+          if(Math.abs(d-crowd.d)<32){
+            tone(140,0.09,'sawtooth',0.22,70);
+            vib(18);
+            const sparkCol = new THREE.Color(eqTheme.accentCol || '#e2e8f0');
+            burst(arm.side*1.8,0.08,-d,sparkCol,12,4.0,2.8);
+          }
+        }else if(!isChop){
+          arm.lastChop=false;
+        }
+      });
+    };
+
+    o.hit=(x,dd)=>{
+      if(Math.abs(dd-d)>0.65)return false;
+      for(let arm of o.arms){
+        if(arm.kUp>0.28)continue;
+        if(arm.side>0){
+          if(x>=0.45&&x<=HALF+0.3)return true;
+        }else{
+          if(x>=-HALF-0.3&&x<=-0.45)return true;
+        }
+      }
+      return false;
+    };
+  }else if(type==='coneTrap'){
+    // Authentic Retractable Floor Cone Spike Trap with Floor Pressure Button (Count Masters style)
+    const bOffset = 13.0;
+    const buttonD = d - bOffset;
+    const bX = (R() < 0.34) ? 0 : ((R() < 0.5) ? -1.8 : 1.8);
+    o.buttonX = bX;
+    o.buttonD = buttonD;
+    o.buttonRadius = 0.95;
+    o.pressed = false;
+
+    // 1. Floor Button Assembly: Clean Circular Button Base, Neon Plunger, and Shockwave Ring
+    // (Square base plate and warning chevrons removed per user request)
+    const btnGroup = new THREE.Group();
+    btnGroup.position.set(bX, 0, bOffset);
+    o.g.add(btnGroup);
+
+    const btnBase = new THREE.Mesh(TRAP_ASSETS.btnBaseGeo, TRAP_ASSETS.btnBaseMat);
+    btnBase.position.y = 0.04;
+    btnBase.receiveShadow = true; btnBase.castShadow = true;
+    btnGroup.add(btnBase);
+
+    const btnPlunger = new THREE.Mesh(TRAP_ASSETS.btnPlungerGeo, TRAP_ASSETS.btnIdleMat);
+    btnPlunger.position.y = 0.12;
+    btnPlunger.castShadow = true;
+    btnGroup.add(btnPlunger);
+
+    const waveMesh = new THREE.Mesh(TRAP_ASSETS.waveGeo, TRAP_ASSETS.waveMat.clone());
+    waveMesh.position.y = 0.06;
+    btnGroup.add(waveMesh);
+
+    o.btnY = 0.12;
+    o.targetBtnY = 0.12;
+    o.sinkProgress = 0.0;
+    o.sinkDuration = 0.55;
+    o.waveScale = 1.0;
+    o.waveOpacity = 0.0;
+    o.locked = false;
+
+    // 2. Retractable Cone Spike Field across the road (Themed with eqTheme.spikeMat & eqTheme.frameMat)
+    const spikeGroup = new THREE.Group();
+    o.g.add(spikeGroup);
+    o.spikeGroup = spikeGroup;
+    o.spikeY = 0;
+
+    const rows = [
+      { oz: 0.55, xs: [-3.3, -2.2, -1.1, 0, 1.1, 2.2, 3.3] },
+      { oz: 0.0,  xs: [-3.85, -2.75, -1.65, -0.55, 0.55, 1.65, 2.75, 3.85] },
+      { oz: -0.55, xs: [-3.3, -2.2, -1.1, 0, 1.1, 2.2, 3.3] }
+    ];
+
+    rows.forEach(r => {
+      r.xs.forEach(x => {
+        const collar = new THREE.Mesh(TRAP_ASSETS.collarGeo, eqTheme.frameMat);
+        collar.position.set(x, 0.02, r.oz);
+        collar.receiveShadow = true;
+        o.g.add(collar);
+
+        const cone = new THREE.Mesh(TRAP_ASSETS.coneGeo, eqTheme.spikeMat);
+        cone.position.set(x, 0, r.oz);
+        cone.castShadow = true;
+        spikeGroup.add(cone);
+      });
+    });
+
+    o.press = () => {
+      if(o.pressed) return;
+      o.pressed = true;
+      o.targetBtnY = 0.03;
+      o.waveOpacity = 0.95;
+      o.waveScale = 1.0;
+      btnPlunger.material = TRAP_ASSETS.btnActiveMat;
+      tone(560, 0.10, 'triangle', 0.25, 920);
+      tone(180, 0.35, 'sawtooth', 0.20, 60);
+      vib(25);
+      burst(o.buttonX, 0.15, -o.buttonD, C_GREEN, 14, 3.2, 4.0);
+    };
+
+    o.update = (t, dt) => {
+      if(!o.pressed && Math.abs(crowd.d - o.buttonD) < (crowd.R + 1.2)){
+        const dist = Math.hypot(crowd.x - o.buttonX, crowd.d - o.buttonD);
+        if(dist < (crowd.R + o.buttonRadius)){
+          o.press();
+        } else {
+          for(let i=0; i<crowd.members.length; i++){
+            const m = crowd.members[i];
+            if(Math.hypot((crowd.x + m.ox) - o.buttonX, (crowd.d + m.oz) - o.buttonD) < (o.buttonRadius + 0.3)){
+              o.press();
+              break;
+            }
+          }
+        }
+      }
+
+      // Smooth mechanical plunger squash
+      o.btnY = lerp(o.btnY, o.targetBtnY, 1 - Math.exp(-dt * 22));
+      btnPlunger.position.y = o.btnY;
+
+      // Expanding green shockwave ring
+      if(o.waveOpacity > 0.01){
+        o.waveScale += dt * 5.2;
+        o.waveOpacity = Math.max(0, o.waveOpacity - dt * 2.2);
+        waveMesh.scale.set(o.waveScale, o.waveScale, o.waveScale);
+        waveMesh.material.opacity = o.waveOpacity;
+      }
+
+      // Smooth physical mechanical descent over sinkDuration
+      if(o.pressed){
+        if(o.sinkProgress < 1.0){
+          o.sinkProgress = Math.min(1.0, o.sinkProgress + dt / o.sinkDuration);
+          const p = o.sinkProgress;
+          const ease = 1 - Math.pow(1 - p, 3);
+          o.spikeY = -0.98 * ease;
+          spikeGroup.position.y = o.spikeY;
+
+          if(o.sinkProgress >= 1.0 && !o.locked){
+            o.locked = true;
+            spikeGroup.visible = false;
+            tone(140, 0.08, 'triangle', 0.20, 60);
+            tone(820, 0.04, 'square', 0.16, 820);
+            vib(15);
+          }
+        }
+      }
+    };
+
+    o.hit = (x, dd) => {
+      if(o.spikeY < -0.32) return false;
+      return (Math.abs(dd - d) < 0.75 && Math.abs(x) < 3.9);
+    };
+  }
+  o.update(0,0);
+  return o;
+}
+
 
 /* ================= RESIZE / LOOP ================= */
 function resize(){
