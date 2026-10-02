@@ -2192,6 +2192,1011 @@ function makeObstacle(grp,type,d,R,eqTheme){
   return o;
 }
 
+/* ================= END: STAIRS & TREASURE CHEST ================= */
+function buildStairs(grp,lv){
+  const S0=lv.stairD;
+  const pal = lv.pal || getTrackPalette(lv.n);
+  const th = getCastleTheme(pal, lv.n);
+
+  const colStart = new THREE.Color(pal.even);
+  const colMid = new THREE.Color(pal.uiAccent);
+  const colGold = new THREE.Color('#ffd21f');
+  for(let k=0;k<STEPS;k++){
+    const h=(k+1)*SH+1.2;
+    const t = k / Math.max(1, STEPS - 1);
+    const col = t < 0.5 ? colStart.clone().lerp(colMid, t / 0.5) : colMid.clone().lerp(colGold, (t - 0.5) / 0.5);
+    const st=new THREE.Mesh(new THREE.BoxGeometry(HALF*2,h,SDEP),new THREE.MeshStandardMaterial({color:col,roughness:.42}));
+    st.position.set(0,(k+1)*SH-h/2,-(S0+k*SDEP+SDEP/2));st.castShadow=true;st.receiveShadow=true;grp.add(st);
+    const lb=new THREE.Mesh(new THREE.PlaneGeometry(2.6,.85),new THREE.MeshBasicMaterial({map:labelTex('x'+stepMult(k).toFixed(1),256,84,64,'#fff',t>0.65?'#b45309':pal.uiStroke),transparent:true,depthWrite:false}));
+    lb.rotation.x=-Math.PI/2;lb.position.set(0,(k+1)*SH+.01,-(S0+k*SDEP+SDEP*.5));grp.add(lb);
+  }
+  
+  // Top Runway leading to the Treasure Chest (Themed to active board!)
+  const top=STEPS*SH;
+  const topZ=S0+STEPS*SDEP;
+  const RUNWAY_L=9.5;
+  const rwCenterZ=topZ+RUNWAY_L/2;
+  const rwMat=new THREE.MeshStandardMaterial({color:th.stairRunway||pal.side,roughness:.45});
+  const rwMesh=new THREE.Mesh(new THREE.BoxGeometry(HALF*1.8,top+1.2,RUNWAY_L),rwMat);
+  rwMesh.position.set(0,top/2-.6,-rwCenterZ);rwMesh.receiveShadow=true;grp.add(rwMesh);
+  
+  // Runway themed side borders
+  const sideW=.25,sideH=.22;
+  const railGeo=new THREE.BoxGeometry(sideW,sideH,RUNWAY_L);
+  const railL=new THREE.Mesh(railGeo,M.curb);railL.position.set(-(HALF*.9-sideW/2),top+sideH/2,-rwCenterZ);railL.castShadow=true;grp.add(railL);
+  const railR=new THREE.Mesh(railGeo,M.curb);railR.position.set((HALF*.9-sideW/2),top+sideH/2,-rwCenterZ);railR.castShadow=true;grp.add(railR);
+
+  // Flat floor chevron marker at transition to runway
+  const chevTex=document.createElement('canvas');chevTex.width=256;chevTex.height=128;
+  const cg=chevTex.getContext('2d');cg.fillStyle='#ffd21f';cg.beginPath();cg.moveTo(128,15);cg.lineTo(240,115);cg.lineTo(190,115);cg.lineTo(128,60);cg.lineTo(66,115);cg.lineTo(16,115);cg.closePath();cg.fill();
+  const chevMesh=new THREE.Mesh(new THREE.PlaneGeometry(3.6,1.8),new THREE.MeshBasicMaterial({map:new THREE.CanvasTexture(chevTex),transparent:true,depthWrite:false}));
+  chevMesh.rotation.x=-Math.PI/2;chevMesh.position.set(0,top+.015,-(topZ+.9));grp.add(chevMesh);
+
+  // Circular Podium at end of runway (Themed to board)
+  const chestZ=topZ+RUNWAY_L-1.6;
+  const podLower=new THREE.Mesh(new THREE.CylinderGeometry(2.3,2.5,.35,32),new THREE.MeshStandardMaterial({color:th.stairPodium||pal.even,roughness:.48}));
+  podLower.position.set(0,top+.17,-chestZ);podLower.receiveShadow=true;grp.add(podLower);
+  const podUpper=new THREE.Mesh(new THREE.CylinderGeometry(1.85,1.95,.22,32),new THREE.MeshStandardMaterial({color:th.stairRunway||pal.uiAccent,roughness:.42}));
+  podUpper.position.set(0,top+.4,-chestZ);podUpper.receiveShadow=true;grp.add(podUpper);
+  const podGold=new THREE.Mesh(new THREE.TorusGeometry(1.88,.04,12,32),M.gold);
+  podGold.rotation.x=Math.PI/2;podGold.position.set(0,top+.51,-chestZ);grp.add(podGold);
+
+  // Detailed 3D Hollow Opening Treasure Chest (AAA Hyper-Casual Count Masters style)
+  const chest=new THREE.Group();
+  chest.position.set(0,top+.52,-chestZ);
+  chest.rotation.y=-.25; // Angled towards camera & runner
+  grp.add(chest);
+
+  const goldMat=new THREE.MeshStandardMaterial({color:'#ffcb1a',roughness:.2,metalness:.85,emissive:'#855200',emissiveIntensity:.35});
+  const redMat=new THREE.MeshStandardMaterial({color:'#b91c1c',roughness:.35,metalness:.15,side:THREE.DoubleSide});
+  const darkLining=new THREE.MeshStandardMaterial({color:'#22322c',roughness:.65,metalness:.1,side:THREE.DoubleSide});
+
+  // Base Floor
+  const floor=new THREE.Mesh(new THREE.BoxGeometry(1.52,.08,.98),darkLining);floor.position.y=.04;chest.add(floor);
+
+  // 4 Outer Walls (Hollow Box Interior!)
+  const wallFront=new THREE.Mesh(new THREE.BoxGeometry(1.44,.56,.08),redMat);wallFront.position.set(0,.36,.45);wallFront.castShadow=true;chest.add(wallFront);
+  const wallBack=new THREE.Mesh(new THREE.BoxGeometry(1.44,.56,.08),redMat);wallBack.position.set(0,.36,-.45);wallBack.castShadow=true;chest.add(wallBack);
+  const wallL=new THREE.Mesh(new THREE.BoxGeometry(.08,.56,.82),redMat);wallL.position.set(-.72,.36,0);wallL.castShadow=true;chest.add(wallL);
+  const wallR=new THREE.Mesh(new THREE.BoxGeometry(.08,.56,.82),redMat);wallR.position.set(.72,.36,0);wallR.castShadow=true;chest.add(wallR);
+
+  // Bottom Base Gold Band
+  const baseBand=new THREE.Mesh(new THREE.BoxGeometry(1.62,.1,.1),goldMat);
+  const bF=baseBand.clone();bF.position.set(0,.05,.48);chest.add(bF);
+  const bB=baseBand.clone();bB.position.set(0,.05,-.48);chest.add(bB);
+  const bL=new THREE.Mesh(new THREE.BoxGeometry(.1,.1,.86),goldMat);bL.position.set(-.76,.05,0);chest.add(bL);
+  const bR=bL.clone();bR.position.set(.76,.05,0);chest.add(bR);
+
+  // 4 Gold Corner Feet (Lifted on golden feet like the real game)
+  for(let sx of [-1,1]){
+    for(let sz of [-1,1]){
+      const foot=new THREE.Mesh(new THREE.BoxGeometry(.15,.10,.15),goldMat);
+      foot.position.set(sx*.76,-.01,sz*.48);chest.add(foot);
+    }
+  }
+
+  // Top Opening Rim Gold Frame (Hollow opening frame!)
+  const rF=new THREE.Mesh(new THREE.BoxGeometry(1.62,.08,.1),goldMat);rF.position.set(0,.65,.48);chest.add(rF);
+  const rB=rF.clone();rB.position.set(0,.65,-.48);chest.add(rB);
+  const rL=new THREE.Mesh(new THREE.BoxGeometry(.1,.08,.86),goldMat);rL.position.set(-.76,.65,0);chest.add(rL);
+  const rR=rL.clone();rR.position.set(.76,.65,0);chest.add(rR);
+
+  // 4 Gold Corner Posts
+  for(let sx of [-1,1]){
+    for(let sz of [-1,1]){
+      const post=new THREE.Mesh(new THREE.BoxGeometry(.11,.66,.11),goldMat);
+      post.position.set(sx*.76,.33,sz*.48);chest.add(post);
+    }
+  }
+
+  // Front Gold Lock Plate with Keyhole
+  const lockP=new THREE.Mesh(new THREE.BoxGeometry(.28,.24,.06),goldMat);lockP.position.set(0,.45,.51);chest.add(lockP);
+  const keyhole=new THREE.Mesh(new THREE.CylinderGeometry(.035,.035,.08,12),new THREE.MeshBasicMaterial({color:'#000'}));
+  keyhole.rotation.x=Math.PI/2;keyhole.position.set(0,.45,.54);chest.add(keyhole);
+
+  // Pure Gold Coin Bounty (Cleanly contained inside the chest container - zero clipping!)
+  const coinMoundGeo=new THREE.SphereGeometry(.62,28,16,0,Math.PI*2,0,Math.PI*.5);
+  const coinMound=new THREE.Mesh(coinMoundGeo,goldMat);
+  coinMound.scale.set(1.02,.52,.60);coinMound.position.set(0,.36,0);chest.add(coinMound);
+
+  // Chunky, stylized cartoon gold coins cleanly filling the chest interior
+  const coinGeo=new THREE.CylinderGeometry(.14,.14,.04,16);
+  // Layered coins arranged safely within box bounds (|x| <= 0.55, |z| <= 0.28)
+  const coinPositions=[
+    // Center apex peak
+    [0,.70,0,0,0],[.14,.69,.05,.15,.2],[-.14,.69,-.05,-.15,-.2],
+    [0,.69,.12,.2,0],[0,.69,-.12,-.2,0],
+    // Mid-tier ring
+    [.24,.66,.09,.15,.3],[-.24,.66,.09,-.15,-.3],[.24,.66,-.09,.15,-.3],[-.24,.66,-.09,-.15,.3],
+    [.12,.66,.20,.22,.1],[-.12,.66,.20,.22,-.1],[.12,.66,-.20,-.22,.1],[-.12,.66,-.20,-.22,-.1],
+    // Perimeter ring (strictly inside inner walls)
+    [.40,.63,0,.1,.3],[-.40,.63,0,-.1,-.3],
+    [.34,.63,.16,.18,.2],[-.34,.63,.16,.18,-.2],[.34,.63,-.16,-.18,.2],[-.34,.63,-.16,-.18,-.2],
+    [0,.64,.26,.2,0],[.18,.63,.26,.2,.15],[-.18,.63,.26,.2,-.15],
+    [0,.64,-.26,-.2,0],[.18,.63,-.26,-.2,.15],[-.18,.63,-.26,-.2,-.15],
+    // Corner & side fills
+    [.48,.61,.08,.1,.2],[-.48,.61,.08,-.1,-.2],[.48,.61,-.08,-.1,.2],[-.48,.61,-.08,.1,-.2]
+  ];
+  coinPositions.forEach(([x,y,z,rx,rz],idx)=>{
+    const cm=new THREE.Mesh(coinGeo,goldMat);
+    cm.position.set(x,y,z);
+    cm.rotation.set(rx,idx*.65,rz);
+    chest.add(cm);
+  });
+
+  const chestLight=new THREE.PointLight(0xffd700,0,7);
+  chestLight.position.set(0,.9,0);chest.add(chestLight);
+
+  // Hinged Solid Arched Lid Group (Pivot at top-back lip: y=0.65, z=-0.48)
+  const lidGroup=new THREE.Group();
+  lidGroup.position.set(0,.65,-.48);
+  chest.add(lidGroup);
+
+  // Outer red curved lid arch (Double-sided so never transparent from any POV!)
+  const lidOuter=new THREE.Mesh(new THREE.CylinderGeometry(.48,.48,1.44,32,1,true,0,Math.PI),redMat);
+  lidOuter.rotation.z=Math.PI/2;lidOuter.position.set(0,0,.48);lidOuter.castShadow=true;
+  lidGroup.add(lidOuter);
+
+  // Inner dark slate lining (Authentic Count Masters dark interior backing!)
+  const lidInner=new THREE.Mesh(new THREE.CylinderGeometry(.45,.45,1.40,32,1,true,0,Math.PI),darkLining);
+  lidInner.rotation.z=Math.PI/2;lidInner.position.set(0,0,.48);
+  lidGroup.add(lidInner);
+
+  // Left & Right semicircular end caps (Double-sided solid caps with gold trim)
+  for(let sx of [-1,1]){
+    // Outer red end cap
+    const cap=new THREE.Mesh(new THREE.CircleGeometry(.48,28,0,Math.PI),redMat);
+    cap.rotation.y=sx>0?Math.PI/2:-Math.PI/2;cap.position.set(sx*.72,0,.48);
+    lidGroup.add(cap);
+    // Inner dark slate end cap
+    const capInner=new THREE.Mesh(new THREE.CircleGeometry(.45,28,0,Math.PI),darkLining);
+    capInner.rotation.y=sx>0?-Math.PI/2:Math.PI/2;capInner.position.set(sx*.705,0,.48);
+    lidGroup.add(capInner);
+    // Golden semicircular rim arch trim
+    const capTrim=new THREE.Mesh(new THREE.TorusGeometry(.48,.025,8,24,Math.PI),goldMat);
+    capTrim.rotation.y=Math.PI/2;capTrim.position.set(sx*.725,0,.48);
+    lidGroup.add(capTrim);
+  }
+
+  // Lid Rectangular Gold Frame Lip
+  const lrF=new THREE.Mesh(new THREE.BoxGeometry(1.62,.08,.1),goldMat);lrF.position.set(0,.04,.96);lidGroup.add(lrF);
+  const lrB=new THREE.Mesh(new THREE.BoxGeometry(1.62,.08,.1),goldMat);lrB.position.set(0,.04,0);lidGroup.add(lrB);
+  const lrL=new THREE.Mesh(new THREE.BoxGeometry(.1,.08,.86),goldMat);lrL.position.set(-.76,.04,.48);lidGroup.add(lrL);
+  const lrR=lrL.clone();lrR.position.set(.76,.04,.48);lidGroup.add(lrR);
+
+  // 2 Outer Gold Reinforcement Straps over lid arch + Inner matching gold ribs
+  [-0.45,0.45].forEach(sx=>{
+    const strap=new THREE.Mesh(new THREE.TorusGeometry(.49,.032,8,24,Math.PI),goldMat);
+    strap.rotation.y=Math.PI/2;strap.position.set(sx,0,.48);lidGroup.add(strap);
+    const innerRib=new THREE.Mesh(new THREE.TorusGeometry(.448,.018,8,24,Math.PI),goldMat);
+    innerRib.rotation.y=Math.PI/2;innerRib.position.set(sx,0,.48);lidGroup.add(innerRib);
+  });
+
+  // Gold Coin Crest Medal solidly embedded on top of lid
+  const crest=new THREE.Mesh(new THREE.CylinderGeometry(.2,.2,.05,24),goldMat);
+  crest.position.set(0,.5,.48);lidGroup.add(crest);
+
+  // Solid Terrace Cliff Base behind the chest runway
+  const fortCliff=new THREE.Mesh(new THREE.BoxGeometry(18,top+2.0,12),rwMat);
+  fortCliff.position.set(0,(top+2.0)/2-1.0,-(chestZ+7.5));
+  fortCliff.receiveShadow=true;
+  grp.add(fortCliff);
+
+  // Themed Castle Fortress behind the treasure chest podium at the end of the stairs!
+  const fort=createThemedFortress(th,pal,0.76);
+  fort.group.position.set(0,top,-(chestZ+7.5));
+  grp.add(fort.group);
+  lv.castle=fort;
+
+  // Stop position for runner: at foot of podium on the left side
+  lv.chest={group:chest,lid:lidGroup,light:chestLight,pos:new THREE.Vector3(0,top+.52,chestZ),runwayStart:topZ,runwayEnd:chestZ-2.4,topY:top};
+}
+
+/* ================= END: KING + CASTLE ================= */
+function getBossTier(n){
+  const tiers=[
+    {
+      name:'Spiked Raider',
+      type:'bat',
+      bodyCol:'#ee3a32',
+      sparkCol:new THREE.Color('#ffd21f'),
+      scale:3.8,
+      hpMult:1.0,
+      shake:0.48
+    },
+    {
+      name:'Nordic Berserker',
+      type:'axe',
+      bodyCol:'#ea580c',
+      sparkCol:new THREE.Color('#38bdf8'),
+      scale:4.05,
+      hpMult:1.35,
+      shake:0.55
+    },
+    {
+      name:'Dark Necrolord',
+      type:'scythe',
+      bodyCol:'#7c3aed',
+      sparkCol:new THREE.Color('#c084fc'),
+      scale:4.25,
+      hpMult:1.7,
+      shake:0.62
+    },
+    {
+      name:'Titan Emperor',
+      type:'hammer',
+      bodyCol:'#e11d48',
+      sparkCol:new THREE.Color('#fbbf24'),
+      scale:4.45,
+      hpMult:2.1,
+      shake:0.68
+    },
+    {
+      name:'Infernal Overlord',
+      type:'sword',
+      bodyCol:'#b91c1c',
+      sparkCol:new THREE.Color('#f97316'),
+      scale:4.65,
+      hpMult:2.6,
+      shake:0.75
+    }
+  ];
+  const idx=Math.floor((n-1)/3)%tiers.length;
+  return tiers[idx];
+}
+
+function makeKing(tier, eqTheme){
+  tier = tier || getBossTier(1);
+  eqTheme = eqTheme || (level ? level.eqTheme : null) || getEquipmentTheme(TRACK_PALETTES[0]);
+  const g=new THREE.Group();const mat=new THREE.MeshStandardMaterial({color:tier.bodyCol,roughness:.42});
+  const body=new THREE.Group();g.add(body);
+  const head=new THREE.Mesh(geoHead,mat);head.position.y=.74;body.add(head);
+  const torso=new THREE.Mesh(geoTorso,mat);torso.position.y=.455;body.add(torso);
+  const mk=(geo,x,y)=>{const p=new THREE.Group();p.position.set(x,y,0);const m=new THREE.Mesh(geo,mat);m.castShadow=true;p.add(m);body.add(p);return p;};
+  const legL=mk(geoLeg,-.058,.3),legR=mk(geoLeg,.058,.3),armL=mk(geoArm,-.115,.585),armR=mk(geoArm,.115,.585);
+  head.castShadow=torso.castShadow=true;
+
+  const weaponGroup=new THREE.Group();
+  weaponGroup.position.set(0,-.25,0);
+
+  const shieldGroup=new THREE.Group();
+  shieldGroup.position.set(0,-.18,.05);
+  armL.add(shieldGroup);
+
+  const goldMat=M.gold;
+  const darkIron=new THREE.MeshStandardMaterial({color:'#1e293b',roughness:.6,metalness:.6});
+  const steelMat=new THREE.MeshStandardMaterial({color:'#cbd5e1',roughness:.3,metalness:.8});
+
+  // Heavy Medieval Knight Heater Shield (Attached to Left Forearm, theme-styled)
+  const shieldBody=new THREE.Mesh(new THREE.BoxGeometry(.26,.38,.035),eqTheme.shieldBodyMat);shieldBody.castShadow=true;shieldGroup.add(shieldBody);
+  const shieldRim=new THREE.Mesh(new THREE.BoxGeometry(.29,.41,.038),eqTheme.shieldTrimMat);shieldRim.position.z=-.002;shieldGroup.add(shieldRim);
+  const shieldBoss=new THREE.Mesh(new THREE.CylinderGeometry(.045,.045,.045,12),eqTheme.accentMat);
+  shieldBoss.rotation.x=Math.PI/2;shieldBoss.position.z=.025;shieldGroup.add(shieldBoss);
+  shieldGroup.rotation.y=-Math.PI/2.2;
+  shieldGroup.rotation.z=-0.15;
+
+  // Royal Horned Crown (Matches Reference Game!)
+  const crown=new THREE.Group();crown.position.y=.80;body.add(crown);
+  const crownBand=new THREE.Mesh(new THREE.CylinderGeometry(.104,.104,.035,18),new THREE.MeshStandardMaterial({color:'#ffd21f',roughness:.3,metalness:.3}));
+  crown.add(crownBand);
+  for(let i=0;i<5;i++){
+    const a=i*Math.PI*2/5;
+    const pt=new THREE.Mesh(new THREE.ConeGeometry(.022,.08,6),eqTheme.shieldTrimMat);
+    pt.position.set(Math.cos(a)*.096,.04,Math.sin(a)*.096);crown.add(pt);
+  }
+  const hornMat=new THREE.MeshStandardMaterial({color:'#64748b',roughness:.4,metalness:.3});
+  [-1,1].forEach(side=>{
+    const horn=new THREE.Mesh(new THREE.ConeGeometry(.032,.14,8),hornMat);
+    horn.position.set(side*.09,.05,0);
+    horn.rotation.z=-side*0.6;horn.rotation.x=-0.2;crown.add(horn);
+  });
+
+  if(tier.type==='bat'){
+    // Spiked Heavy War Bat
+    const batGrip=new THREE.Mesh(new THREE.CylinderGeometry(.02,.022,.32,10),darkIron);batGrip.position.y=-.12;weaponGroup.add(batGrip);
+    const batBarrel=new THREE.Mesh(new THREE.CylinderGeometry(.046,.024,.68,12),eqTheme.frameMat);batBarrel.position.y=.32;weaponGroup.add(batBarrel);
+    for(let k=0;k<4;k++){
+      const y=.24+k*.11;
+      for(let j=0;j<4;j++){
+        const a=j*Math.PI/2+k*.4;
+        const spk=new THREE.Mesh(new THREE.ConeGeometry(.016,.045,6),eqTheme.spikeMat);
+        spk.position.set(Math.cos(a)*.046,y,Math.sin(a)*.046);
+        spk.rotation.z=-Math.cos(a)*Math.PI/2;spk.rotation.x=Math.sin(a)*Math.PI/2;
+        weaponGroup.add(spk);
+      }
+    }
+  }
+  else if(tier.type==='axe'){
+    // Dual-Bladed Battleaxe with Theme Blades
+    const handle=new THREE.Mesh(new THREE.CylinderGeometry(.022,.024,.96,10),new THREE.MeshStandardMaterial({color:'#663a1e',roughness:.75}));handle.position.y=.10;weaponGroup.add(handle);
+    const collar=new THREE.Mesh(new THREE.CylinderGeometry(.035,.035,.09,12),eqTheme.shieldTrimMat);collar.position.y=.46;weaponGroup.add(collar);
+    [-1,1].forEach(dir=>{
+      const blade=new THREE.Mesh(new THREE.CylinderGeometry(.24,.28,.025,18,1,false,0,Math.PI*0.8),eqTheme.bladeMat);
+      blade.position.set(0,.46,dir*.04);blade.rotation.z=blade.rotation.y=Math.PI/2;blade.rotation.x=(dir>0?0:Math.PI);
+      weaponGroup.add(blade);
+    });
+  }
+  else if(tier.type==='scythe'){
+    // Arcane Reaper Scythe
+    const handle=new THREE.Mesh(new THREE.CylinderGeometry(.018,.02,1.1,10),darkIron);handle.position.y=.15;weaponGroup.add(handle);
+    const skullSocket=new THREE.Mesh(new THREE.SphereGeometry(.05,10,8),eqTheme.accentMat);
+    skullSocket.position.set(0,.62,0);weaponGroup.add(skullSocket);
+    const scytheBlade=new THREE.Mesh(new THREE.TorusGeometry(.36,.025,8,24,Math.PI*0.65),eqTheme.bladeMat);
+    scytheBlade.position.set(.18,.55,0);scytheBlade.rotation.z=-Math.PI/3;weaponGroup.add(scytheBlade);
+  }
+  else if(tier.type==='sword'){
+    // Greatsword with Glowing Edge
+    const handle=new THREE.Mesh(new THREE.CylinderGeometry(.02,.022,.32,10),darkIron);handle.position.y=-.08;weaponGroup.add(handle);
+    const crossguard=new THREE.Mesh(new THREE.BoxGeometry(.24,.04,.06),eqTheme.shieldTrimMat);crossguard.position.y=.10;weaponGroup.add(crossguard);
+    const blade=new THREE.Mesh(new THREE.BoxGeometry(.08,.78,.025),eqTheme.bladeMat);blade.position.y=.50;weaponGroup.add(blade);
+    const bladeTip=new THREE.Mesh(new THREE.ConeGeometry(.04,.14,4),eqTheme.bladeMat);bladeTip.position.y=.92;bladeTip.rotation.y=Math.PI/4;weaponGroup.add(bladeTip);
+  }
+  else {
+    // Heavy War Hammer (Theme-Reinforced Head & Striking Face)
+    const handle=new THREE.Mesh(new THREE.CylinderGeometry(.022,.024,.92,10),new THREE.MeshStandardMaterial({color:'#8b5a2b',roughness:.75}));handle.position.y=.10;weaponGroup.add(handle);
+    const collar=new THREE.Mesh(new THREE.CylinderGeometry(.035,.035,.08,12),eqTheme.shieldTrimMat);collar.position.y=.44;weaponGroup.add(collar);
+    const hHead=new THREE.Mesh(new THREE.BoxGeometry(.22,.24,.15),eqTheme.frameMat);hHead.position.set(0,.48,0);weaponGroup.add(hHead);
+    const face=new THREE.Mesh(new THREE.CylinderGeometry(.07,.07,.03,14),eqTheme.accentMat);
+    face.position.set(0,.48,.085);face.rotation.x=Math.PI/2;weaponGroup.add(face);
+    const bolt=new THREE.Mesh(new THREE.CylinderGeometry(.03,.03,.18,10),eqTheme.bladeMat);
+    bolt.position.set(0,.48,0);bolt.rotation.z=Math.PI/2;weaponGroup.add(bolt);
+  }
+
+  // Horizontal batting / cricket weapon orientation
+  weaponGroup.rotation.x=Math.PI/3.2;
+  weaponGroup.rotation.z=-0.12;
+  armR.add(weaponGroup);
+
+  // Cartoon Impact Smoke Puff
+  const puff=new THREE.Group();
+  const puffMat=new THREE.MeshStandardMaterial({color:'#ffffff',roughness:.9,transparent:true,opacity:0});
+  for(let i=0;i<8;i++){
+    const sp=new THREE.Mesh(new THREE.SphereGeometry(.28+Math.random()*.15,10,8),puffMat);
+    sp.position.set((Math.random()-.5)*.5,(Math.random()-.5)*.35,(Math.random()-.5)*.5);
+    puff.add(sp);
+  }
+  puff.scale.setScalar(0.001);
+  puff.position.set(0.15,.6,1.1);
+  g.add(puff);
+
+  g.scale.setScalar(tier.scale);
+  return {g,body,armL,armR,legL,legR,mat,weaponGroup,shieldGroup,puff,puffMat,tier};
+}
+function getCastleTheme(pal, n){
+  pal = pal || (typeof getTrackPalette === 'function' ? getTrackPalette(n||1) : TRACK_PALETTES[0]);
+  const CASTLE_MAP = {
+    'Tropical Azure Bay': {
+      name: 'Azure Coastal Citadel',
+      cMat: '#506784',
+      cDark: '#2c3e55',
+      cTrim: '#88a6cb',
+      roof: '#1d4ed8',
+      frame: '#e2eefb',
+      door: '#1b2a3c',
+      metal: M.gold,
+      flag: '#2563eb',
+      arenaTop: '#6882a4',
+      arenaSide: '#3b4e66',
+      apronMat: '#587394',
+      stairRunway: '#405672',
+      stairPodium: '#2e4158',
+      towerStyle: 'conical_spire',
+      flankProp: 'beacon_lamps',
+      propCol: '#60a5fa'
+    },
+    'Lush Forest Meadow': {
+      name: 'Emerald Greenbrier Keep',
+      cMat: '#3d5e4b',
+      cDark: '#1e3828',
+      cTrim: '#5ea378',
+      roof: '#047857',
+      frame: '#d1fae5',
+      door: '#13281c',
+      metal: M.gold,
+      flag: '#059669',
+      arenaTop: '#4e755f',
+      arenaSide: '#2b4737',
+      apronMat: '#436853',
+      stairRunway: '#2f503c',
+      stairPodium: '#1d3828',
+      towerStyle: 'crenellated_square',
+      flankProp: 'moss_urns',
+      propCol: '#10b981'
+    },
+    'Ancient Golden Desert': {
+      name: 'Pharaoh Sun Palace',
+      cMat: '#ba7a48',
+      cDark: '#854d24',
+      cTrim: '#deb078',
+      roof: '#f59e0b',
+      frame: '#fef3c7',
+      door: '#452610',
+      metal: M.gold,
+      flag: '#d97706',
+      arenaTop: '#c48958',
+      arenaSide: '#7a421b',
+      apronMat: '#b57948',
+      stairRunway: '#8c5225',
+      stairPodium: '#5c3111',
+      towerStyle: 'gilded_dome',
+      flankProp: 'obelisks',
+      propCol: '#ffd21f'
+    },
+    'Frosted Alpine Snowfield': {
+      name: 'Glacial Frost Spire',
+      cMat: '#4d6978',
+      cDark: '#283c48',
+      cTrim: '#8eb3c7',
+      roof: '#0284c7',
+      frame: '#f0f9ff',
+      door: '#182832',
+      metal: new THREE.MeshStandardMaterial({color:'#38bdf8',metalness:.7,roughness:.3}),
+      flag: '#0284c7',
+      arenaTop: '#5e8092',
+      arenaSide: '#334c5a',
+      apronMat: '#507182',
+      stairRunway: '#3a5766',
+      stairPodium: '#243a46',
+      towerStyle: 'needle_spire',
+      flankProp: 'ice_crystals',
+      propCol: '#38bdf8',
+      hasSnowCaps: true
+    },
+    'Twilight Crystal Cavern': {
+      name: 'Arcane Amethyst Citadel',
+      cMat: '#403254',
+      cDark: '#211830',
+      cTrim: '#7c5fa1',
+      roof: '#7e22ce',
+      frame: '#f5f3ff',
+      door: '#150e21',
+      metal: new THREE.MeshStandardMaterial({color:'#c084fc',metalness:.65,roughness:.3}),
+      flag: '#7c3aed',
+      arenaTop: '#554270',
+      arenaSide: '#2c1f3d',
+      apronMat: '#4a3861',
+      stairRunway: '#3b2952',
+      stairPodium: '#251737',
+      towerStyle: 'needle_spire',
+      flankProp: 'amethyst',
+      propCol: '#c084fc'
+    },
+    'Golden Autumn Valley': {
+      name: 'Amber Maple Fortress',
+      cMat: '#6d4327',
+      cDark: '#452614',
+      cTrim: '#9e623a',
+      roof: '#c2410c',
+      frame: '#ffedd5',
+      door: '#291408',
+      metal: M.gold,
+      flag: '#ea580c',
+      arenaTop: '#8c4e26',
+      arenaSide: '#4d2a13',
+      apronMat: '#784220',
+      stairRunway: '#542d14',
+      stairPodium: '#381b0a',
+      towerStyle: 'conical_spire',
+      flankProp: 'autumn_lanterns',
+      propCol: '#fb923c'
+    },
+    'Wild Savanna Plains': {
+      name: 'Savanna Amber Citadel',
+      cMat: '#755638',
+      cDark: '#452e18',
+      cTrim: '#ad875f',
+      roof: '#b45309',
+      frame: '#fef3c7',
+      door: '#2b1b0c',
+      metal: M.gold,
+      flag: '#b45309',
+      arenaTop: '#8c6744',
+      arenaSide: '#52371e',
+      apronMat: '#7a5736',
+      stairRunway: '#573c22',
+      stairPodium: '#382412',
+      towerStyle: 'crenellated_square',
+      flankProp: 'sun_pillars',
+      propCol: '#f59e0b'
+    },
+    'Midnight Canyon': {
+      name: 'Cobalt Night Keep',
+      cMat: '#2b3a56',
+      cDark: '#131d2f',
+      cTrim: '#5874a5',
+      roof: '#2563eb',
+      frame: '#eff6ff',
+      door: '#0c1322',
+      metal: new THREE.MeshStandardMaterial({color:'#60a5fa',metalness:.6,roughness:.35}),
+      flag: '#2563eb',
+      arenaTop: '#3b5077',
+      arenaSide: '#1e2c45',
+      apronMat: '#314466',
+      stairRunway: '#22324e',
+      stairPodium: '#142035',
+      towerStyle: 'flared_bastion',
+      flankProp: 'sapphire_pillars',
+      propCol: '#60a5fa'
+    },
+    'Primeval Mossy Bayou': {
+      name: 'Deep Bayou Stronghold',
+      cMat: '#3d4d35',
+      cDark: '#1e2818',
+      cTrim: '#6b825e',
+      roof: '#4d7c0f',
+      frame: '#f7fee7',
+      door: '#141d0f',
+      metal: M.gold,
+      flag: '#4d7c0f',
+      arenaTop: '#4e6344',
+      arenaSide: '#293622',
+      apronMat: '#435639',
+      stairRunway: '#2f3f27',
+      stairPodium: '#1d2a17',
+      towerStyle: 'crenellated_square',
+      flankProp: 'moss_urns',
+      propCol: '#84cc16'
+    },
+    'Volcanic Molten Crust': {
+      name: 'Infernal Magma Keep',
+      cMat: '#292528',
+      cDark: '#141214',
+      cTrim: '#8a2e36',
+      roof: '#991b1b',
+      frame: '#fef2f2',
+      door: '#100e10',
+      metal: new THREE.MeshStandardMaterial({color:'#f97316',metalness:.7,roughness:.25}),
+      flag: '#dc2626',
+      arenaTop: '#383236',
+      arenaSide: '#1f1a1d',
+      apronMat: '#2e272b',
+      stairRunway: '#221c1f',
+      stairPodium: '#161113',
+      towerStyle: 'flared_bastion',
+      flankProp: 'braziers',
+      propCol: '#f97316'
+    }
+  };
+
+  if(pal && pal.biome && CASTLE_MAP[pal.biome]){
+    return CASTLE_MAP[pal.biome];
+  }
+  return CASTLE_MAP['Tropical Azure Bay'];
+}
+
+function createThemedFortress(th, pal, scale = 1.0){
+  const cMat=new THREE.MeshStandardMaterial({color:th.cMat,roughness:.72});
+  const cDark=new THREE.MeshStandardMaterial({color:th.cDark,roughness:.8});
+  const cTrim=new THREE.MeshStandardMaterial({color:th.cTrim,roughness:.58});
+  const dark=new THREE.MeshStandardMaterial({color:th.door,roughness:.65,metalness:.5});
+  const frameMat=new THREE.MeshStandardMaterial({color:th.frame,roughness:.45});
+  const roofMat=new THREE.MeshStandardMaterial({color:th.roof||th.cTrim,roughness:.42});
+  const gold=th.metal;
+  const snowMat=new THREE.MeshStandardMaterial({color:'#ffffff',roughness:.85});
+  const c=new THREE.Group();
+  if(scale!==1.0)c.scale.setScalar(scale);
+
+  // 1. Foundation Base Plinth
+  const basePlinth=new THREE.Mesh(new THREE.BoxGeometry(16.8,.36,6.2),cDark);
+  basePlinth.position.set(0,.18,-.2);basePlinth.receiveShadow=true;c.add(basePlinth);
+
+  // 2. Main Curtain Wall with Themed Crenellations
+  const wall=new THREE.Mesh(new THREE.BoxGeometry(15.4,4.0,1.5),cMat);
+  wall.position.set(0,2.0,0);wall.castShadow=true;wall.receiveShadow=true;c.add(wall);
+  for(let i=0;i<12;i++){
+    const b=new THREE.Mesh(new THREE.BoxGeometry(.64,.58,1.55),cTrim);
+    b.position.set(-6.1+i*1.11,4.25,0);b.castShadow=true;c.add(b);
+    if(th.hasSnowCaps){
+      const sc=new THREE.Mesh(new THREE.BoxGeometry(.68,.14,1.6),snowMat);
+      sc.position.set(-6.1+i*1.11,4.58,0);c.add(sc);
+    }
+  }
+
+  // 3. Central Great Keep with Biome-Specific Grand Roof
+  const keep=new THREE.Mesh(new THREE.BoxGeometry(6.8,8.6,3.4),cMat);
+  keep.position.set(0,4.3,-1.6);keep.castShadow=true;c.add(keep);
+  for(let i=0;i<6;i++){
+    const b=new THREE.Mesh(new THREE.BoxGeometry(.68,.68,.46),cTrim);
+    b.position.set(-2.8+i*1.12,8.85,.05);b.castShadow=true;c.add(b);
+    if(th.hasSnowCaps){
+      const sc=new THREE.Mesh(new THREE.BoxGeometry(.72,.14,.50),snowMat);
+      sc.position.set(-2.8+i*1.12,9.22,.05);c.add(sc);
+    }
+  }
+  let roofTopY = 9.70;
+  if(th.towerStyle==='conical_spire'){
+    const keepTurret=new THREE.Mesh(new THREE.CylinderGeometry(1.7,1.8,1.6,24),cMat);
+    keepTurret.position.set(0,9.4,-1.6);keepTurret.castShadow=true;c.add(keepTurret);
+    const turretLedge=new THREE.Mesh(new THREE.CylinderGeometry(1.9,1.7,.35,24),cTrim);
+    turretLedge.position.set(0,10.25,-1.6);turretLedge.castShadow=true;c.add(turretLedge);
+    const keepRoof=new THREE.Mesh(new THREE.ConeGeometry(1.9,3.6,24),roofMat);
+    keepRoof.position.set(0,12.1,-1.6);keepRoof.castShadow=true;c.add(keepRoof);
+    roofTopY = 13.9;
+    if(th.hasSnowCaps){
+      const cap=new THREE.Mesh(new THREE.ConeGeometry(1.02,1.84,24),snowMat);
+      cap.position.set(0,13.02,-1.6);c.add(cap);
+      const snowBrim=new THREE.Mesh(new THREE.CylinderGeometry(1.06,1.06,.12,24),snowMat);
+      snowBrim.position.set(0,12.1,-1.6);c.add(snowBrim);
+    }
+  } else if(th.towerStyle==='gilded_dome'){
+    const keepTurret=new THREE.Mesh(new THREE.CylinderGeometry(1.8,1.85,1.4,24),cMat);
+    keepTurret.position.set(0,9.3,-1.6);keepTurret.castShadow=true;c.add(keepTurret);
+    const turretLedge=new THREE.Mesh(new THREE.CylinderGeometry(2.0,1.8,.3,24),cTrim);
+    turretLedge.position.set(0,10.1,-1.6);turretLedge.castShadow=true;c.add(turretLedge);
+    const keepDome=new THREE.Mesh(new THREE.SphereGeometry(1.9,24,14,0,Math.PI*2,0,Math.PI/2),roofMat);
+    keepDome.position.set(0,10.25,-1.6);keepDome.castShadow=true;c.add(keepDome);
+    roofTopY = 12.15;
+  } else if(th.towerStyle==='needle_spire'){
+    const keepTurret=new THREE.Mesh(new THREE.CylinderGeometry(1.65,1.75,1.8,8),cMat);
+    keepTurret.position.set(0,9.5,-1.6);keepTurret.castShadow=true;c.add(keepTurret);
+    const turretLedge=new THREE.Mesh(new THREE.CylinderGeometry(1.85,1.65,.35,8),cTrim);
+    turretLedge.position.set(0,10.35,-1.6);turretLedge.castShadow=true;c.add(turretLedge);
+    if(th.hasSnowCaps){
+      const scLedge=new THREE.Mesh(new THREE.CylinderGeometry(1.88,1.88,.10,8),snowMat);
+      scLedge.position.set(0,10.53,-1.6);c.add(scLedge);
+    }
+    const keepSpire=new THREE.Mesh(new THREE.ConeGeometry(1.85,4.0,8),roofMat);
+    keepSpire.position.set(0,12.55,-1.6);keepSpire.castShadow=true;c.add(keepSpire);
+    roofTopY = 14.55;
+    if(th.hasSnowCaps){
+      const cap=new THREE.Mesh(new THREE.ConeGeometry(0.98,2.04,8),snowMat);
+      cap.position.set(0,13.57,-1.6);c.add(cap);
+      const snowBrim=new THREE.Mesh(new THREE.CylinderGeometry(1.02,1.02,.12,8),snowMat);
+      snowBrim.position.set(0,12.55,-1.6);c.add(snowBrim);
+    }
+  } else if(th.towerStyle==='crenellated_square'){
+    const crown=new THREE.Mesh(new THREE.BoxGeometry(7.2,.8,3.8),roofMat);
+    crown.position.set(0,9.3,-1.6);crown.castShadow=true;c.add(crown);
+    [-3.1,3.1].forEach(ox=>{
+      [-1.4,1.4].forEach(oz=>{
+        const cren=new THREE.Mesh(new THREE.BoxGeometry(.68,.6,.68),roofMat);
+        cren.position.set(ox,9.9,-1.6+oz);cren.castShadow=true;c.add(cren);
+      });
+    });
+    roofTopY = 9.70;
+  } else {
+    const crown=new THREE.Mesh(new THREE.BoxGeometry(7.2,.8,3.8),roofMat);
+    crown.position.set(0,9.3,-1.6);crown.castShadow=true;c.add(crown);
+    roofTopY = 9.70;
+  }
+
+  // Stately Royal Flagpole & Flag Banner firmly mounted onto the keep roof
+  const poleH = roofTopY > 10.5 ? 1.7 : 2.45;
+  const poleBaseY = roofTopY - 0.05;
+  const flagPole=new THREE.Mesh(new THREE.CylinderGeometry(.065,.08,poleH,12),gold);
+  flagPole.position.set(0,poleBaseY + poleH/2,-1.6);flagPole.castShadow=true;c.add(flagPole);
+
+  // Solid Decorative Golden Mounting Base at roof contact point (Zero gap!)
+  const poleMount=new THREE.Mesh(new THREE.CylinderGeometry(.22,.32,.22,16),gold);
+  poleMount.position.set(0,roofTopY + .10,-1.6);poleMount.castShadow=true;c.add(poleMount);
+
+  // Golden Ball Finial on top of flagpole
+  const finial=new THREE.Mesh(new THREE.SphereGeometry(.13,12,12),gold);
+  finial.position.set(0,poleBaseY + poleH,-1.6);c.add(finial);
+
+  // Waving Royal Banner
+  const flagW = 1.9;
+  const flagH = 1.05;
+  const flagG=new THREE.PlaneGeometry(flagW,flagH,8,3);flagG.translate(flagW/2,0,0);
+  const flagM=new THREE.MeshStandardMaterial({color:th.flag,roughness:.5,side:THREE.DoubleSide});
+  const flag=new THREE.Mesh(flagG,flagM);
+  flag.position.set(0,poleBaseY + poleH - flagH/2 - .06,-1.6);flag.castShadow=true;c.add(flag);
+  // 4. Stepped Gatehouse & Arched Portal
+  const gateHouse=new THREE.Mesh(new THREE.BoxGeometry(4.6,4.8,2.0),cMat);
+  gateHouse.position.set(0,2.4,.3);gateHouse.castShadow=true;c.add(gateHouse);
+  for(let i=0;i<4;i++){
+    const b=new THREE.Mesh(new THREE.BoxGeometry(.68,.58,2.05),cTrim);
+    b.position.set(-1.65+i*1.1,5.05,.3);b.castShadow=true;c.add(b);
+    if(th.hasSnowCaps){
+      const sc=new THREE.Mesh(new THREE.BoxGeometry(.72,.14,2.1),snowMat);
+      sc.position.set(-1.65+i*1.1,5.38,.3);c.add(sc);
+    }
+  }
+
+  // --- Majestic Fortified Castle Portal & Gate System ---
+  const ironMat=new THREE.MeshStandardMaterial({color:'#1e232a',roughness:.45,metalness:.75});
+  const woodBaseMat=new THREE.MeshStandardMaterial({color:th.door||'#2b180d',roughness:.72,metalness:.15});
+  const woodPlankMat=new THREE.MeshStandardMaterial({
+    color: th.door ? new THREE.Color(th.door).offsetHSL(0,.05,.06) : '#3a2012',
+    roughness:.68, metalness:.1
+  });
+  const goldMat=gold;
+  const flagMat=new THREE.MeshStandardMaterial({color:th.flag,roughness:.45,metalness:.35});
+
+  // A. Deep Recessed Stone Alcove & Solid Door Jambs
+  const alcove=new THREE.Mesh(new THREE.BoxGeometry(2.7,3.6,.3),cDark);
+  alcove.position.set(0,1.8,1.15);c.add(alcove);
+
+  // Solid Stone Jambs (Flanking the doorway tightly behind the columns)
+  [-1.40,1.40].forEach(jx=>{
+    const jamb=new THREE.Mesh(new THREE.BoxGeometry(.44,3.30,.35),cDark);
+    jamb.position.set(jx,1.65,1.28);c.add(jamb);
+  });
+
+  // B. Heavy Medieval Reinforced Double Doors (Full-height from floor to lintel)
+  // Left and Right Solid Wooden Door Leaves (Width 1.20 each, seamlessly filling opening)
+  const doorLeafG=new THREE.BoxGeometry(1.20,3.30,.16);
+  const leftDoor=new THREE.Mesh(doorLeafG,woodBaseMat);
+  leftDoor.position.set(-0.60,1.65,1.25);c.add(leftDoor);
+  const rightDoor=new THREE.Mesh(doorLeafG,woodBaseMat);
+  rightDoor.position.set(0.60,1.65,1.25);c.add(rightDoor);
+
+  // Vertical Wood Plank Insets (Subtle carved wood texture)
+  const plankG=new THREE.BoxGeometry(.48,3.20,.17);
+  [-0.88,-0.32,0.32,0.88].forEach(px=>{
+    const p=new THREE.Mesh(plankG,woodPlankMat);
+    p.position.set(px,1.65,1.255);c.add(p);
+  });
+
+  // Central Vertical Astragal (Iron Seam covering center completely)
+  const astragal=new THREE.Mesh(new THREE.BoxGeometry(.10,3.30,.20),ironMat);
+  astragal.position.set(0,1.65,1.27);c.add(astragal);
+  for(let i=0;i<6;i++){
+    const rivet=new THREE.Mesh(new THREE.SphereGeometry(.032,6,6),goldMat);
+    rivet.position.set(0,.35+i*.52,1.37);c.add(rivet);
+  }
+
+  // 3 Continuous Heavy Iron Horizontal Straps
+  [0.65,1.65,2.65].forEach(sy=>{
+    [-0.60,0.60].forEach(sx=>{
+      const strap=new THREE.Mesh(new THREE.BoxGeometry(1.18,.14,.20),ironMat);
+      strap.position.set(sx,sy,1.27);c.add(strap);
+      [-0.38,0,0.38].forEach(rx=>{
+        const rivet=new THREE.Mesh(new THREE.SphereGeometry(.034,6,6),goldMat);
+        rivet.position.set(sx+rx,sy,1.37);c.add(rivet);
+      });
+    });
+  });
+
+  // Ornate Medieval Hanging Pull Rings (Centered cleanly on middle strap)
+  [-0.55,0.55].forEach(kx=>{
+    const plate=new THREE.Mesh(new THREE.CylinderGeometry(.13,.13,.04,16),goldMat);
+    plate.rotation.x=Math.PI/2;plate.position.set(kx,1.65,1.37);c.add(plate);
+    const ring=new THREE.Mesh(new THREE.TorusGeometry(.12,.034,12,16),goldMat);
+    ring.position.set(kx,1.56,1.40);c.add(ring);
+  });
+
+  // C. Grand Portal Stone Columns (Prominent 3D Columns flanking the gate)
+  [-1.45,1.45].forEach(cx=>{
+    // Base Plinth
+    const plinth=new THREE.Mesh(new THREE.BoxGeometry(.62,.40,.55),cDark);
+    plinth.position.set(cx,.20,1.42);plinth.castShadow=true;plinth.receiveShadow=true;c.add(plinth);
+    // Cylindrical Shaft
+    const shaft=new THREE.Mesh(new THREE.CylinderGeometry(.25,.27,2.90,20),cTrim);
+    shaft.position.set(cx,1.85,1.42);shaft.castShadow=true;shaft.receiveShadow=true;c.add(shaft);
+    // Column Capital
+    const capital=new THREE.Mesh(new THREE.BoxGeometry(.62,.24,.55),cDark);
+    capital.position.set(cx,3.42,1.42);capital.castShadow=true;c.add(capital);
+
+    // Wall Torch on Column
+    const tBracket=new THREE.Mesh(new THREE.BoxGeometry(.10,.08,.24),ironMat);
+    tBracket.position.set(cx,2.30,1.66);c.add(tBracket);
+    const tCup=new THREE.Mesh(new THREE.CylinderGeometry(.12,.06,.20,8),ironMat);
+    tCup.position.set(cx,2.37,1.78);c.add(tCup);
+    const tFlame=new THREE.Mesh(new THREE.ConeGeometry(.1,.28,8),new THREE.MeshStandardMaterial({color:'#ff8800',emissive:'#ff4400',emissiveIntensity:1.2,roughness:.2}));
+    tFlame.position.set(cx,2.53,1.78);c.add(tFlame);
+  });
+
+  // D. Solid Stone Lintel & Arched Pediment (Seamlessly capping doors and framing wall)
+  // Heavy Stone Lintel directly capping the wooden doors
+  const lintel=new THREE.Mesh(new THREE.BoxGeometry(2.60,.26,.45),cDark);
+  lintel.position.set(0,3.43,1.38);lintel.castShadow=true;c.add(lintel);
+
+  // Flat Stone Pediment Wall Backing above the lintel (No cylinder clippings!)
+  const pedimentWall=new THREE.Mesh(new THREE.BoxGeometry(2.40,1.24,.22),cMat);
+  pedimentWall.position.set(0,4.18,1.25);pedimentWall.receiveShadow=true;c.add(pedimentWall);
+
+  // Smooth Classical Stone Torus Arch resting on lintel (y from 3.56 to 4.71)
+  const arch=new THREE.Mesh(new THREE.TorusGeometry(1.15,.15,16,32,Math.PI),cTrim);
+  arch.position.set(0,3.56,1.40);arch.castShadow=true;c.add(arch);
+
+  // Grand Keystone at the Arch Apex
+  const keystone=new THREE.Mesh(new THREE.BoxGeometry(.44,.44,.42),cDark);
+  keystone.position.set(0,4.71,1.45);keystone.castShadow=true;c.add(keystone);
+  const boss=new THREE.Mesh(new THREE.OctahedronGeometry(.15,0),goldMat);
+  boss.scale.set(1,1.25,.4);boss.position.set(0,4.73,1.67);c.add(boss);
+
+  // Regal Heraldic Coat of Arms Shield on the pediment wall
+  const shieldBase=new THREE.Mesh(new THREE.BoxGeometry(.68,.78,.08),goldMat);
+  shieldBase.position.set(0,4.10,1.37);c.add(shieldBase);
+  const shieldInner=new THREE.Mesh(new THREE.BoxGeometry(.54,.64,.09),flagMat);
+  shieldInner.position.set(0,4.10,1.39);c.add(shieldInner);
+  const crestEmblem=new THREE.Mesh(new THREE.OctahedronGeometry(.18,0),goldMat);
+  crestEmblem.scale.set(1,1.3,.35);crestEmblem.position.set(0,4.10,1.45);c.add(crestEmblem);
+
+  // 5. Left & Right Flanking Bastion Towers with Biome-Themed Roofs
+  [-6.5,6.5].forEach(tx=>{
+    if(th.towerStyle==='conical_spire'){
+      const t=new THREE.Mesh(new THREE.CylinderGeometry(1.45,1.45,7.4,24),cMat);
+      t.position.set(tx,3.7,0);t.castShadow=true;t.receiveShadow=true;c.add(t);
+      const band=new THREE.Mesh(new THREE.CylinderGeometry(1.55,1.55,.2,24),cTrim);
+      band.position.set(tx,4.0,0);c.add(band);
+      const ledge=new THREE.Mesh(new THREE.CylinderGeometry(1.65,1.5,.35,24),cTrim);
+      ledge.position.set(tx,7.35,0);ledge.castShadow=true;c.add(ledge);
+      const roof=new THREE.Mesh(new THREE.ConeGeometry(1.85,3.2,24),roofMat);
+      roof.position.set(tx,9.0,0);roof.castShadow=true;c.add(roof);
+      if(th.hasSnowCaps){
+        const cap=new THREE.Mesh(new THREE.ConeGeometry(1.0,1.66,24),snowMat);
+        cap.position.set(tx,9.83,0);c.add(cap);
+        const snowBrim=new THREE.Mesh(new THREE.CylinderGeometry(1.04,1.04,.12,24),snowMat);
+        snowBrim.position.set(tx,9.0,0);c.add(snowBrim);
+      }
+      const finial=new THREE.Mesh(new THREE.SphereGeometry(.14,10,8),gold);
+      finial.position.set(tx,10.65,0);c.add(finial);
+      const win=new THREE.Mesh(new THREE.BoxGeometry(.25,.9,.16),dark);
+      win.position.set(tx,4.8,1.43);c.add(win);
+    }
+    else if(th.towerStyle==='needle_spire'){
+      const t=new THREE.Mesh(new THREE.CylinderGeometry(1.4,1.45,8.0,8),cMat);
+      t.position.set(tx,4.0,0);t.castShadow=true;t.receiveShadow=true;c.add(t);
+      const ledge=new THREE.Mesh(new THREE.CylinderGeometry(1.6,1.4,.3,8),cTrim);
+      ledge.position.set(tx,8.1,0);ledge.castShadow=true;c.add(ledge);
+      const spire=new THREE.Mesh(new THREE.ConeGeometry(1.6,4.2,8),roofMat);
+      spire.position.set(tx,10.2,0);spire.castShadow=true;c.add(spire);
+      if(th.hasSnowCaps){
+        const cap=new THREE.Mesh(new THREE.ConeGeometry(0.88,1.84,8),snowMat);
+        cap.position.set(tx,11.42,0);c.add(cap);
+        const snowBrim=new THREE.Mesh(new THREE.CylinderGeometry(0.92,0.92,.12,8),snowMat);
+        snowBrim.position.set(tx,10.5,0);c.add(snowBrim);
+      }
+      const finial=new THREE.Mesh(new THREE.SphereGeometry(.12,8,8),gold);
+      finial.position.set(tx,12.35,0);c.add(finial);
+      const win=new THREE.Mesh(new THREE.BoxGeometry(.25,1.2,.16),dark);
+      win.position.set(tx,5.0,1.4);c.add(win);
+    }
+    else if(th.towerStyle==='gilded_dome'){
+      const t=new THREE.Mesh(new THREE.CylinderGeometry(1.45,1.45,7.4,24),cMat);
+      t.position.set(tx,3.7,0);t.castShadow=true;t.receiveShadow=true;c.add(t);
+      const band=new THREE.Mesh(new THREE.CylinderGeometry(1.55,1.55,.2,24),cTrim);
+      band.position.set(tx,3.9,0);c.add(band);
+      const ledge=new THREE.Mesh(new THREE.CylinderGeometry(1.68,1.55,.38,24),cTrim);
+      ledge.position.set(tx,7.35,0);ledge.castShadow=true;c.add(ledge);
+      const dome=new THREE.Mesh(new THREE.SphereGeometry(1.45,20,14,0,Math.PI*2,0,Math.PI/2),roofMat);
+      dome.position.set(tx,7.54,0);dome.castShadow=true;c.add(dome);
+      const spire=new THREE.Mesh(new THREE.ConeGeometry(.1,1.0,8),gold);
+      spire.position.set(tx,9.5,0);c.add(spire);
+      const win=new THREE.Mesh(new THREE.BoxGeometry(.28,.9,.16),dark);
+      win.position.set(tx,4.8,1.43);c.add(win);
+    }
+    else if(th.towerStyle==='flared_bastion'){
+      const t=new THREE.Mesh(new THREE.BoxGeometry(3.0,7.4,3.0),cMat);
+      t.position.set(tx,3.7,0);t.castShadow=true;t.receiveShadow=true;c.add(t);
+      const band=new THREE.Mesh(new THREE.BoxGeometry(3.15,.22,3.15),cTrim);
+      band.position.set(tx,4.0,0);c.add(band);
+      const ledge=new THREE.Mesh(new THREE.BoxGeometry(3.4,.45,3.4),cTrim);
+      ledge.position.set(tx,7.4,0);ledge.castShadow=true;c.add(ledge);
+      const offsets=[-1.25,1.25];
+      offsets.forEach(ox=>{
+        offsets.forEach(oz=>{
+          const cren=new THREE.Mesh(new THREE.BoxGeometry(.7,.8,.7),roofMat);
+          cren.position.set(tx+ox,8.0,oz);cren.castShadow=true;c.add(cren);
+          const orb=new THREE.Mesh(new THREE.SphereGeometry(.14,8,8),gold);
+          orb.position.set(tx+ox,8.48,oz);c.add(orb);
+        });
+      });
+      const win=new THREE.Mesh(new THREE.BoxGeometry(.25,.9,.16),dark);
+      win.position.set(tx,4.8,1.52);c.add(win);
+    }
+    else {
+      const t=new THREE.Mesh(new THREE.BoxGeometry(2.8,7.4,2.8),cMat);
+      t.position.set(tx,3.7,0);t.castShadow=true;t.receiveShadow=true;c.add(t);
+      const band=new THREE.Mesh(new THREE.BoxGeometry(2.95,.18,2.95),cTrim);
+      band.position.set(tx,3.9,0);c.add(band);
+      const ledge=new THREE.Mesh(new THREE.BoxGeometry(3.15,.38,3.15),cTrim);
+      ledge.position.set(tx,7.35,0);ledge.castShadow=true;c.add(ledge);
+      const offsets=[-1.15,1.15];
+      offsets.forEach(ox=>{
+        offsets.forEach(oz=>{
+          const cren=new THREE.Mesh(new THREE.BoxGeometry(.65,.68,.65),roofMat);
+          cren.position.set(tx+ox,7.85,oz);cren.castShadow=true;c.add(cren);
+        });
+      });
+      const winFrame=new THREE.Mesh(new THREE.BoxGeometry(.5,1.2,.12),cTrim);
+      winFrame.position.set(tx,4.8,1.42);c.add(winFrame);
+      const win=new THREE.Mesh(new THREE.BoxGeometry(.25,.9,.16),dark);
+      win.position.set(tx,4.8,1.43);c.add(win);
+    }
+  });
+
+  // 6. Distinct Themed Entrance Props (Flanking the fortress portal, standing proud in the plaza)
+  const propMat=new THREE.MeshStandardMaterial({color:th.propCol||th.cTrim,roughness:.35,metalness:.3});
+  const propZ=2.15;
+  [-3.0,3.0].forEach(px=>{
+    if(th.flankProp==='ice_crystals'){
+      const crystal=new THREE.Mesh(new THREE.ConeGeometry(.45,2.6,6),new THREE.MeshStandardMaterial({color:'#38bdf8',roughness:.15,metalness:.6,transparent:true,opacity:.85}));
+      crystal.position.set(px,1.3,propZ);crystal.castShadow=true;c.add(crystal);
+    } else if(th.flankProp==='obelisks'){
+      const obBase=new THREE.Mesh(new THREE.BoxGeometry(.72,.40,.72),cDark);
+      obBase.position.set(px,.20,propZ);obBase.castShadow=true;obBase.receiveShadow=true;c.add(obBase);
+      const obStep=new THREE.Mesh(new THREE.BoxGeometry(.58,.16,.58),cTrim);
+      obStep.position.set(px,.46,propZ);obStep.castShadow=true;c.add(obStep);
+      const obShaft=new THREE.Mesh(new THREE.CylinderGeometry(.24,.30,2.5,4),propMat);
+      obShaft.rotation.y=Math.PI/4;obShaft.position.set(px,1.80,propZ);obShaft.castShadow=true;c.add(obShaft);
+      const obTip=new THREE.Mesh(new THREE.ConeGeometry(.32,.75,4),gold);
+      obTip.rotation.y=Math.PI/4;obTip.position.set(px,3.40,propZ);obTip.castShadow=true;c.add(obTip);
+    } else if(th.flankProp==='amethyst'){
+      const cry1=new THREE.Mesh(new THREE.ConeGeometry(.35,2.2,6),new THREE.MeshStandardMaterial({color:'#c084fc',roughness:.2,metalness:.5,emissive:'#581c87',emissiveIntensity:.4}));
+      cry1.position.set(px,1.1,propZ);cry1.castShadow=true;c.add(cry1);
+      const cry2=new THREE.Mesh(new THREE.ConeGeometry(.22,1.4,6),new THREE.MeshStandardMaterial({color:'#e9d5ff',roughness:.2,metalness:.5}));
+      cry2.position.set(px+(px>0?.25:-.25),.7,propZ+.1);cry2.castShadow=true;c.add(cry2);
+    } else if(th.flankProp==='braziers'){
+      const brStand=new THREE.Mesh(new THREE.CylinderGeometry(.25,.35,1.2,12),cDark);
+      brStand.position.set(px,.6,propZ);brStand.castShadow=true;c.add(brStand);
+      const brBowl=new THREE.Mesh(new THREE.CylinderGeometry(.55,.3,.4,12),cDark);
+      brBowl.position.set(px,1.3,propZ);brBowl.castShadow=true;c.add(brBowl);
+      const flame=new THREE.Mesh(new THREE.ConeGeometry(.35,.8,10),new THREE.MeshStandardMaterial({color:'#f97316',emissive:'#ea580c',emissiveIntensity:.9,roughness:.2}));
+      flame.position.set(px,1.75,propZ);c.add(flame);
+    } else if(th.flankProp==='autumn_lanterns'){
+      const post=new THREE.Mesh(new THREE.CylinderGeometry(.08,.1,1.8,8),cDark);
+      post.position.set(px,.9,propZ);post.castShadow=true;c.add(post);
+      const lantern=new THREE.Mesh(new THREE.BoxGeometry(.32,.44,.32),new THREE.MeshStandardMaterial({color:'#f59e0b',emissive:'#d97706',emissiveIntensity:.6,roughness:.3}));
+      lantern.position.set(px,1.9,propZ);lantern.castShadow=true;c.add(lantern);
+      const cap=new THREE.Mesh(new THREE.ConeGeometry(.26,.2,4),roofMat);
+      cap.rotation.y=Math.PI/4;cap.position.set(px,2.2,propZ);c.add(cap);
+    } else if(th.flankProp==='moss_urns'){
+      const urn=new THREE.Mesh(new THREE.CylinderGeometry(.38,.28,1.2,12),cDark);
+      urn.position.set(px,.6,propZ);urn.castShadow=true;c.add(urn);
+      const shrub=new THREE.Mesh(new THREE.DodecahedronGeometry(.45),new THREE.MeshStandardMaterial({color:th.roof||'#047857',roughness:.8}));
+      shrub.position.set(px,1.35,propZ);c.add(shrub);
+    } else {
+      const lamp=new THREE.Mesh(new THREE.CylinderGeometry(.12,.16,1.4,12),cDark);
+      lamp.position.set(px,.7,propZ);lamp.castShadow=true;c.add(lamp);
+      const orb=new THREE.Mesh(new THREE.SphereGeometry(.22,12,12),new THREE.MeshStandardMaterial({color:th.flag,emissive:th.flag,emissiveIntensity:.5}));
+      orb.position.set(px,1.5,propZ);c.add(orb);
+    }
+  });
+
+  return {group:c, flag, flagM, flagBase:Float32Array.from(flagG.attributes.position.array), roof:roofMat, roofM:roofMat, initRoofCol:new THREE.Color(th.roof||th.cTrim), initFlagCol:new THREE.Color(th.flag), th};
+}
+
+function buildBoss(grp,lv){
+  const KD=lv.kingD;
+  const pal=lv.pal||getTrackPalette(lv.n);
+  const th=getCastleTheme(pal,lv.n);
+  const topMat=new THREE.MeshStandardMaterial({color:th.arenaTop,roughness:.55});
+  const sideMat=new THREE.MeshStandardMaterial({color:th.arenaSide,roughness:.65});
+  
+  // 1. Solid, Fully-Capped 3D Island Cylinder
+  const arena=new THREE.Mesh(new THREE.CylinderGeometry(11.5,11.5,10,64),[sideMat,topMat,M.trackSide]);
+  arena.position.set(0,-5,-(KD+3.0));
+  arena.receiveShadow=true;
+  grp.add(arena);
+
+  // 2. Seamless Stone Runway Apron (flush with track and arena surface at y=0, perfectly themed to board)
+  const apronMat=new THREE.MeshStandardMaterial({color:th.apronMat||th.arenaTop,roughness:.55,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:1});
+  const apron=new THREE.Mesh(new THREE.BoxGeometry(HALF*2+0.52,1.2,3.2),apronMat);
+  apron.position.set(0,-.598,-(KD-8.2));
+  apron.receiveShadow=true;
+  grp.add(apron);
+
+  // Entrance Neck Curbs
+  [-1,1].forEach(s=>{
+    const cb=new THREE.Mesh(new THREE.BoxGeometry(.52,.34,2.6),M.curb);
+    cb.position.set(s*(HALF+.26),.04,-(KD-8.0));
+    cb.receiveShadow=true;cb.castShadow=true;
+    grp.add(cb);
+  });
+
+  // Stylized Themed Medieval Fortress (deeply customized per biome!)
+  const fort=createThemedFortress(th,pal,1.0);
+  fort.group.position.set(0,0,-(KD+6.8));
+  grp.add(fort.group);
+  lv.castle=fort;
+  
+  const tier=lv.bossTier||getBossTier(lv.n);
+  const k=makeKing(tier,lv.eqTheme);k.g.position.set(0,0,-KD);grp.add(k.g);lv.king=k;
+  lv.kingBadge=makeBossHPBar();
+  const savedRatio=(save.bossSavedRatio&&save.bossSavedRatio.level===lv.n)?save.bossSavedRatio.ratio:1.0;
+  lv.kingHP=Math.max(1,Math.round(lv.bossHP*savedRatio));lv.bossMaxHP=lv.bossHP;
+  setBossHPBar(lv.kingBadge,savedRatio);
+  lv.kingDead=0;lv.kingFlash=0;
+  // King Ranged Bomb Throw Attack System
+  lv.kingThrow={t:0.5,lastThrow:-1,shotCount:0,prevTargetX:undefined,prevTargetD:undefined,bombs:[],grp:new THREE.Group()};
+  grp.add(lv.kingThrow.grp);
+  // shockwave
+  const sw=new THREE.Mesh(new THREE.RingGeometry(.8,1,40),new THREE.MeshBasicMaterial({color:'#ffffff',transparent:true,opacity:0,depthWrite:false}));sw.rotation.x=-Math.PI/2;sw.position.set(0,.03,-KD);grp.add(sw);lv.shock=sw;
+}
+
 
 /* ================= RESIZE / LOOP ================= */
 function resize(){
