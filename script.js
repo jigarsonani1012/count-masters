@@ -3197,7 +3197,882 @@ function buildBoss(grp,lv){
   const sw=new THREE.Mesh(new THREE.RingGeometry(.8,1,40),new THREE.MeshBasicMaterial({color:'#ffffff',transparent:true,opacity:0,depthWrite:false}));sw.rotation.x=-Math.PI/2;sw.position.set(0,.03,-KD);grp.add(sw);lv.shock=sw;
 }
 
+/* ================= CROWD ================= */
+function syncCrowd(burst){
+  syncGroup(crowd.members,crowd.count,MAXV,false,burst);
+  crowd.R=clamp(SP*Math.sqrt(Math.max(1,crowd.members.length)),0.35,HALF-0.35);
+  setBadge(crowd.badge,crowd.count);
+}
+function spawnDebris(x,y,d,vx,vy,vd,col){
+  if(debris.length>140)debris.shift();
+  debris.push({
+    x,y:y||.35,d,
+    vx:vx||(Math.random()-.5)*4,
+    vy:vy||(5.5+Math.random()*3.5),
+    vd:vd||-(4.5+Math.random()*3.5),
+    vr:(Math.random()-.5)*18,
+    rx:Math.random()*6.28,
+    rz:Math.random()*6.28,
+    ph:Math.random()*6.28,
+    life:1.1+Math.random()*.4,
+    col:col||BLUE
+  });
+}
+function killMember(i,kind,obs){
+  const m=crowd.members[i];if(!m)return;
+  const wx=crowd.x+m.ox,wd=crowd.d+m.oz;
+  crowd.members.splice(i,1);
+  addSplat(wx,0,-wd,BLUE);
+  burst(wx,.45,-wd,BLUE,6,5.5,3.8);
+  
+  let vx=(Math.random()-.5)*4.5;
+  let vy=5.0+Math.random()*3.5;
+  let vd=-(4.0+Math.random()*3.0);
+  
+  if(kind==='spinner'||kind==='spinner2'){
+    vx=(wx>(obs?obs.px:0)?1:-1)*(7.5+Math.random()*5.0);
+    vy=5.5+Math.random()*3.5;
+    vd=(Math.random()-.5)*6.0;
+  } else if(kind==='hammer'){
+    vy=6.5+Math.random()*3.5;
+    vd=-(7.0+Math.random()*4.0);
+    vx=(Math.random()-.5)*5.0;
+  } else if(kind==='saw'){
+    vx=(wx>(obs?obs.sx:0)?1:-1)*(6.0+Math.random()*4.0);
+    vy=4.5+Math.random()*3.0;
+  } else if(kind==='roller'){
+    vd=-(7.5+Math.random()*4.0);
+    vy=5.5+Math.random()*3.5;
+  } else if(kind==='cleaver'||kind==='cleaver2'){
+    vx=(obs&&obs.sides&&obs.sides[0]>0?-1:1)*(6.8+Math.random()*4.0);
+    vy=5.5+Math.random()*3.5;
+    vd=(Math.random()-.5)*5.0;
+  } else if(kind==='coneTrap'){
+    vy=6.0+Math.random()*4.0;
+    vx=(Math.random()-.5)*4.5;
+    vd=(Math.random()-.5)*4.5;
+  }
+  
+  spawnDebris(wx,.35,wd,vx,vy,vd,BLUE);
+}
 
+/* ================= FLOW ================= */
+function resetRun(){
+  $('lvCur').textContent=save.level;$('lvNext').textContent=save.level+1;$('barFill').style.width='0%';
+
+  buildLevel(save.level);
+  crowd.d=0;crowd.x=0;crowd.tx=0;crowd.count=startCount();crowd.members.length=0;
+  crowd.repackDelay=0;crowd.slowRegroupTime=0;crowd.needsRepack=false;
+  syncGroup(crowd.members,crowd.count,MAXV,true);syncCrowd(false);
+  battle=null;tower=null;boss=null;runCoins=0;endTimer=0;clearConfetti();
+  state='menu';
+  $('menu').classList.remove('hide');$('gear').classList.remove('hide');
+  ['winP','loseP','setP'].forEach(id=>$(id).classList.remove('on'));
+  updateUpgrades();updateCoins();
+  snapCamera();
+}
+function startRun(){
+  if(state!=='menu')return;
+  state='play';$('menu').classList.add('hide');$('gear').classList.remove('hide');
+  tone(660,.08,'triangle',.08,990);
+  if(save.retries&&save.retries.level===save.level&&save.retries.count>=2){
+    flashMsg('NEW PATH: ROAD RECONFIGURED!');
+  }
+}
+function lose(reason){
+  if(state==='lose'||state==='won')return;
+  // Preserve damaged Boss health so player resumes fight from where they left off!
+  if(level&&level.endType==='boss'&&level.bossMaxHP>0&&level.kingHP!==undefined){
+    const remRatio=clamp(level.kingHP/level.bossMaxHP, 0.04, 1.0);
+    save.bossSavedRatio={level:save.level, ratio:remRatio};
+  }
+  // Track failed retries on this level for 3rd-turn regeneration
+  if(!save.retries||save.retries.level!==save.level){
+    save.retries={level:save.level, count:1};
+  } else {
+    save.retries.count++;
+  }
+  state='lose';endTimer=0;crowd.count=0;setBadge(crowd.badge,0);
+  $('loseS').textContent=reason||'Your crowd was defeated';
+
+  save.coins+=runCoins;runCoins=0;persist();updateCoins();
+  sLose();vib(200);$('gear').classList.add('hide');
+  setTimeout(()=>{if(state==='lose')$('loseP').classList.add('on');},900);
+}
+let pendingReward=0;
+function win(mult,boss){
+  state='won';
+  const base=25+save.level*5+runCoins;
+  pendingReward=Math.round(base*mult*incomeMult());
+
+  $('winT').innerHTML='LEVEL '+save.level+'<br>COMPLETED!';
+  $('winM').textContent=boss?'KING DEFEATED! x'+mult.toFixed(1):'x'+mult.toFixed(1)+' MULTIPLIER';
+  $('btnNext').textContent='CONTINUE';
+
+  $('gear').classList.add('hide');sWin();vib([30,40,30]);
+  $('winC').textContent='0';$('winP').classList.add('on');
+  const t0=performance.now();const tick=()=>{const k=Math.min(1,(performance.now()-t0)/900);$('winC').textContent=Math.round(pendingReward*k);if(k<1)requestAnimationFrame(tick);};tick();
+}
+function nextLevel(){
+  if(save.bossSavedRatio&&save.bossSavedRatio.level===save.level){
+    delete save.bossSavedRatio;
+  }
+  if(save.retries&&save.retries.level===save.level){
+    delete save.retries;
+  }
+  save.coins+=pendingReward;pendingReward=0;save.level++;persist();resetRun();
+}
+
+/* ================= UPDATE ================= */
+let keys={l:false,r:false};
+function updatePlay(dt){
+  crowd.d+=SPEED*dt;
+  steer(dt);
+
+  // gates
+  for(const g of level.gates){
+    if(!g.used&&crowd.d>=g.d){
+      g.used=true;const side=crowd.x<0?0:1;const s=g.sides[side];
+      if(s){g.chosen=side;const before=crowd.count;crowd.count=applyOp(crowd.count,s);
+        if(s.good){sGood();vib(15);}else{sBad();vib(40);}
+        if(crowd.count<before){const lostN=Math.min(crowd.members.length,before-crowd.count);for(let k=0;k<lostN&&crowd.members.length>Math.min(crowd.count,MAXV);k++){const m=crowd.members[crowd.members.length-1];burst(crowd.x+m.ox,.4,-(crowd.d+m.oz),BLUE,2,2,2);crowd.members.pop();}}
+        syncCrowd(true);
+        if(crowd.count<=0){lose('Wrong gate!');return;}
+      }
+    }
+  }
+  // coins
+  for(const c of level.coins){
+    if(!c.taken&&Math.abs(c.d-crowd.d)<crowd.R*.8+.4&&Math.abs(c.x-crowd.x)<crowd.R+.4){c.taken=true;runCoins++;sCoin();updateCoins(true);burst(c.x,.7,-c.d,new THREE.Color('#ffd21f'),5,2,3);}
+  }
+  // obstacles
+  checkObstacles();
+  if(crowd.count<=0){lose('Crushed by a trap!');return;}
+  // enemies
+  for(const e of level.enemies){
+    if(!e.alive)continue;
+    const gapZ=(e.d-crowd.d)-(crowd.R+e.R);
+    if(gapZ<8)e.rush=true;
+    if(gapZ<0.25){state='battle';battle={e,acc:0,t:0};break;}
+  }
+  if(state==='play'&&crowd.d>=level.L){
+    if(level.endType==='stairs')beginTower();else{state='bossRun';}
+  }
+}
+function steer(dt){
+  if(keys.l)crowd.tx-=14*dt;if(keys.r)crowd.tx+=14*dt;
+  const lim=Math.max(0,HALF-.35-crowd.R);crowd.tx=clamp(crowd.tx,-lim,lim);
+  const k=1-Math.exp(-dt*18);crowd.x+=(crowd.tx-crowd.x)*k;
+}
+function checkObstacles(){
+  if(!level||!level.obstacles.length)return;
+  const cD=crowd.d,cR=crowd.R+3;
+  let killed=false;
+  for(let i=crowd.members.length-1;i>=0;i--){
+    const m=crowd.members[i];if(m.sc<.5)continue;const wx=crowd.x+m.ox,wd=cD+m.oz;
+    for(let j=0;j<level.obstacles.length;j++){
+      const o=level.obstacles[j];
+      if(o.type==='coneTrap'&&!o.pressed&&Math.abs(o.buttonD-wd)<1.2&&Math.abs(o.buttonX-wx)<1.05){o.press();}
+      if(Math.abs(o.d-cD)>=cR)continue;
+      if(o.hit(wx,wd,m.y||0)){
+        const vis=crowd.members.length;const per=crowd.count>vis?Math.max(1,Math.round(crowd.count/vis)):1;
+        crowd.count=Math.max(0,crowd.count-per);
+        killMember(i,o.type,o);
+        if(o.type==='saw')tone(190,.08,'sawtooth',.12,80);
+        else if(o.type==='hammer')tone(80,.22,'triangle',.28,35);
+        else if(o.type==='cleaver'||o.type==='cleaver2')tone(220,.12,'sawtooth',.25,110);
+        else if(o.type==='coneTrap')tone(260,.10,'triangle',.18,120);
+        else sPop();
+        vib(12);killed=true;
+        break;
+      }
+    }
+  }
+  if(killed)triggerSlowRegroup(0.35, 0.95);
+  crowd.R=clamp(SP*Math.sqrt(Math.max(1,crowd.members.length)),0.35,HALF-0.35);
+  setBadge(crowd.badge,crowd.count);
+}
+function updateBattle(dt){
+  const b=battle,e=b.e;b.t+=dt;
+  
+  // Converge laterally in X so both crowds meet head-on
+  const midX=(crowd.x+e.x)*0.5;
+  const kX=1-Math.exp(-dt*9.0);
+  crowd.x+=(midX-crowd.x)*kX;
+  crowd.tx=crowd.x;
+  e.x+=(midX-e.x)*kX;
+  
+  // Calculate frontline gap from actual stickmen positions
+  let maxBlueZ=-1e9;
+  for(let i=0;i<crowd.members.length;i++){if(crowd.members[i].oz>maxBlueZ)maxBlueZ=crowd.members[i].oz;}
+  if(maxBlueZ<-1e8)maxBlueZ=0;
+  let minRedZ=1e9;
+  for(let i=0;i<e.members.length;i++){if(e.members[i].oz<minRedZ)minRedZ=e.members[i].oz;}
+  if(minRedZ>1e8)minRedZ=0;
+  
+  const blueFront=crowd.d+maxBlueZ;
+  const redFront=e.d+minRedZ;
+  const gap=redFront-blueFront;
+  
+  // Advance crowds toward each other until frontlines meet chest-to-chest
+  if(gap>0.15){
+    const step=Math.min(gap-0.15,SPEED*0.75*dt);
+    crowd.d+=step*0.6;
+    e.d-=step*0.4;
+  }
+  
+  for(const g of level.gates){
+    if(!g.used&&crowd.d>=g.d){
+      g.used=true;const side=crowd.x<0?0:1;const s=g.sides[side];
+      if(s){g.chosen=side;crowd.count=applyOp(crowd.count,s);
+        if(s.good){sGood();vib(15);}else{sBad();vib(40);}
+        syncCrowd(true);
+        if(crowd.count<=0){lose('Wrong gate!');return;}
+      }
+    }
+  }
+  for(const c of level.coins){
+    if(!c.taken&&Math.abs(c.d-crowd.d)<crowd.R*.8+.4&&Math.abs(c.x-crowd.x)<crowd.R+.4){c.taken=true;runCoins++;sCoin();updateCoins(true);burst(c.x,.7,-c.d,new THREE.Color('#ffd21f'),5,2,3);}
+  }
+  
+  // Melee fighting animation
+  const clashDistSq=1.5*1.5;
+  crowd.members.forEach(m=>{m.fighting=false;});
+  e.members.forEach(m=>{m.fighting=false;});
+  const frontP=[],frontE=[];
+  for(let i=0;i<crowd.members.length;i++){const m=crowd.members[i];if(crowd.d+m.oz>blueFront-1.5)frontP.push(m);}
+  for(let j=0;j<e.members.length;j++){const m=e.members[j];if(e.d+m.oz<redFront+1.5)frontE.push(m);}
+  for(let i=0;i<frontP.length;i++){
+    const pm=frontP[i];const pwx=crowd.x+pm.ox,pwd=crowd.d+pm.oz;
+    for(let j=0;j<frontE.length;j++){
+      const em=frontE[j];const ewx=e.x+em.ox,ewd=e.d+em.oz;
+      const dx=pwx-ewx,dz=pwd-ewd;
+      if(dx*dx+dz*dz<clashDistSq){pm.fighting=true;em.fighting=true;}
+    }
+  }
+  
+  const rate=clamp(Math.min(crowd.count,e.count)*2.2+16,28,150);
+  b.acc+=dt*rate;
+  let battleKills=false;
+  while(b.acc>=1&&crowd.count>0&&e.count>0){
+    b.acc-=1;
+    crowd.count--;
+    e.count--;
+    let bi=-1,maxBZ=-1e9;
+    for(let i=0;i<crowd.members.length;i++){if(crowd.members[i].oz>maxBZ){maxBZ=crowd.members[i].oz;bi=i;}}
+    let ei=-1,minRZ=1e9;
+    for(let i=0;i<e.members.length;i++){if(e.members[i].oz<minRZ){minRZ=e.members[i].oz;ei=i;}}
+    
+    if(bi>=0&&crowd.members[bi]){
+      const pm=crowd.members[bi];
+      const wx=crowd.x+pm.ox, wd=crowd.d+pm.oz;
+      addSplat(wx,0,-wd,BLUE);
+      burst(wx,.45,-wd,BLUE,5,6.5,4.0);
+      const pvx=(Math.random()-.5)*3.5;
+      const pvy=4.0+Math.random()*2.5;
+      const pvd=-(4.2+Math.random()*3.0);
+      spawnDebris(wx,0.35,wd,pvx,pvy,pvd,BLUE);
+      crowd.members.splice(bi,1);
+      battleKills=true;
+    }
+    if(ei>=0&&e.members[ei]){
+      const em=e.members[ei];
+      const ewx=e.x+em.ox, ewd=e.d+em.oz;
+      addSplat(ewx,0,-ewd,RED);
+      burst(ewx,.45,-ewd,RED,5,6.5,4.0);
+      const evx=(Math.random()-.5)*3.5;
+      const evy=4.0+Math.random()*2.5;
+      const evd=(4.2+Math.random()*3.0);
+      spawnDebris(ewx,0.35,ewd,evx,evy,evd,RED);
+      e.members.splice(ei,1);
+      battleKills=true;
+    }
+    sPop();
+  }
+  if(battleKills){
+    repackSlots(crowd.members);
+    repackSlots(e.members);
+  }
+  crowd.R=clamp(SP*Math.sqrt(Math.max(1,crowd.members.length)),0.35,HALF-0.35);
+  e.R=clamp(SP*Math.sqrt(Math.max(1,e.members.length)),0.35,HALF-0.35);
+  setBadge(crowd.badge,Math.max(0,crowd.count));
+  setBadge(e.badge,Math.max(0,e.count));
+  if(Math.random()<.12)vib(6);
+  if(crowd.count<=0){lose('Overwhelmed by the enemy!');return;}
+  if(e.count<=0){
+    e.alive=false;e.count=0;e.members.length=0;removeBadge(e.badge);e.badge=null;battle=null;state='play';
+    crowd.members.forEach(m=>{m.fighting=false;});
+    burst(crowd.x,1,-crowd.d,BLUE,16,3.5,4.5);sGood();
+  }
+}
+function buildTiers(N){
+  if(N<=1)return[1];
+  let R=Math.floor((Math.sqrt(8*N+1)-1)/2);
+  R=clamp(R,1,STEPS);
+  let baseSum=(R*(R+1))/2;
+  while(baseSum>N&&R>1){R--;baseSum=(R*(R+1))/2;}
+  const tiers=[];
+  for(let r=0;r<R;r++){tiers.push(R-r);}
+  let extra=N-baseSum;
+  let tIdx=0;
+  while(extra>0){
+    tiers[tIdx]++;
+    extra--;
+    tIdx=(tIdx+1)%Math.min(tiers.length,Math.max(1,Math.floor(R*0.7)));
+  }
+  return tiers;
+}
+function beginTower(){
+  state='tower';
+  const N=crowd.members.length;
+  const tiers=buildTiers(N);
+  const R=tiers.length;
+  const baseD=level.stairD-1.6;
+  let idx=0;
+  for(let r=0;r<R;r++){
+    const w=tiers[r];
+    for(let c=0;c<w;c++){
+      const m=crowd.members[idx++];
+      m.row=r;
+      m.col=c;
+      m.tierW=w;
+      m.wx=crowd.x+m.ox;
+      m.wy=0;
+      m.wd=crowd.d+m.oz;
+      m.fixed=false;
+      m.fixedX=undefined;
+      m.fixedY=undefined;
+      m.fixedD=undefined;
+    }
+  }
+  tower={tiers,rows:R,used:N,step:-1,dropped:0,bx:0,by:0,bd:baseD,phase:'gather',t:0,fy:0,fd:baseD,ty:0,td:baseD,arrived:true,mult:1,chestOpened:false};
+}
+function rowW(r){return(tower&&tower.tiers)?(tower.tiers[r]||1):1;}
+function updateTower(dt){
+  const T=tower;T.t+=dt;
+  crowd.d=Math.min(crowd.d+SPEED*dt,T.bd);
+  if(T.phase==='gather'){
+    if(T.t>.75){T.phase='climb';nextStep();}
+  }
+  else if(T.phase==='climb'){
+    const k=Math.min(1,T.t/.22);
+    T.by=lerp(T.fy,T.ty,k)+Math.sin(k*Math.PI)*.28;
+    T.bd=lerp(T.fd,T.td,k);
+    if(k>=1&&!T.arrived){
+      T.arrived=true;T.by=T.ty;T.bd=T.td;
+      T.mult=stepMult(T.step);sStep(T.step);flashMsg('x'+T.mult.toFixed(1));
+      
+      // If we reached the final step x5.0 (STEPS-1), keep remaining runners active and sprint to chest!
+      if(T.step>=STEPS-1&&level.chest){
+        T.phase='runway';T.t=0;T.fy=T.by;T.fd=T.bd;T.ty=level.chest.topY+.2;T.td=level.chest.runwayEnd;
+      }
+      else {
+        // Drop current bottom tier onto the current step
+        const r=T.dropped;
+        const rw=rowW(r);
+        const stepY=T.by;
+        const stepD=T.bd;
+        crowd.members.forEach(m=>{
+          if(m.row===r){
+            m.fixed=true;
+            m.fixedX=T.bx+(m.col-(rw-1)/2)*.38;
+            m.fixedY=stepY;
+            m.fixedD=stepD;
+            m.wx=m.fixedX;
+            m.wy=stepY;
+            m.wd=stepD;
+          }
+        });
+        T.dropped++;
+        if(T.dropped>=T.rows){
+          T.phase='done';T.t=0;
+          fireStairCelebration(T.by,T.bd);
+          sWin();vib([30,40]);shake=0.12;
+          flashMsg('★ LEVEL COMPLETED! x'+T.mult.toFixed(1)+' ★');
+        }
+        else nextStep();
+      }
+    }
+  }
+  else if(T.phase==='runway'){
+    const dur=1.1;const k=Math.min(1,T.t/dur);
+    T.bd=lerp(T.fd,T.td,k);T.by=lerp(T.fy,T.ty,k);
+    if(k>=1){
+      T.phase='chest';T.t=0;T.bd=T.td;T.by=T.ty;
+      burst(0,T.by+.5,-T.bd,new THREE.Color('#ffd21f'),20,3,4);
+    }
+  }
+  else if(T.phase==='chest'){
+    if(level.chest&&level.chest.lid){
+      const openK=Math.min(1,T.t/.45);
+      const easeK=1-Math.pow(1-openK,3);
+      const bounce=openK<1?Math.sin(openK*Math.PI)*.15:0;
+      level.chest.lid.rotation.x=-Math.PI*.42*easeK-bounce;
+      if(level.chest.light)level.chest.light.intensity=easeK*1.5;
+    }
+    // Launch 3D flying coins fountain on opening
+    if(!T.chestOpened&&T.t>.28){
+      T.chestOpened=true;shake=.35;sThud();sStep(20);
+      burst(0,T.by+1.2,-level.chest.pos.z,new THREE.Color('#ffd21f'),60,6,8);
+      burst(0,T.by+1.2,-level.chest.pos.z,new THREE.Color('#ff4757'),30,4,6);
+      if(level.castle){
+        const cz=level.chest.pos.z+7.5;
+        burst(-4,level.chest.topY+6.5,-cz,new THREE.Color('#ffd21f'),25,4,5);
+        burst(4,level.chest.topY+6.5,-cz,new THREE.Color('#ffd21f'),25,4,5);
+        burst(0,level.chest.topY+9.5,-cz,new THREE.Color('#38bdf8'),30,5,6);
+      }
+      flashMsg('+500 TREASURE CHEST BONUS!');
+      runCoins+=500;
+    }
+    if(T.t>2.4&&state==='tower'){win(T.mult,true);}
+  }
+  else if(T.phase==='done'){
+    if(T.t>1.6&&state==='tower'){win(T.mult,false);}
+  }
+  // members positioning & animation
+  const sp=T.phase==='gather'?8:(T.phase==='runway'?16:24);
+  const activeCount=Math.max(1,crowd.members.filter(cm=>!cm.fixed).length);
+  for(const m of crowd.members){
+    if(m.fixed){
+      m.ph+=dt*12;
+      if(m.fixedX!==undefined)m.wx=m.fixedX;
+      if(m.fixedY!==undefined)m.wy=m.fixedY;
+      if(m.fixedD!==undefined)m.wd=m.fixedD;
+      continue;
+    }
+    let tx=T.bx,ty=T.by,td=T.bd;
+    if(T.phase==='chest'){
+      tx=-.55+(m.col-(activeCount-1)/2)*.32;
+      ty=level.chest?level.chest.topY:T.by;
+      td=T.bd;
+      m.ph+=dt*14;
+    } else if(T.phase==='runway'){
+      tx=(m.col-(activeCount-1)/2)*.35;
+      ty=level.chest?level.chest.topY:T.by;
+      td=T.bd;
+      m.ph+=dt*16; // Energetic running stride animation down the runway!
+    } else {
+      const rw=rowW(m.row);
+      tx=T.bx+(m.col-(rw-1)/2)*.38;
+      ty=T.by+(m.row-T.dropped)*.78;
+      td=T.bd;
+      if(m.row===T.dropped&&T.phase==='climb'){
+        m.ph+=dt*15; // Climbers actively running up the steps
+      } else if(T.phase==='gather'){
+        m.ph+=dt*10;
+      } else {
+        m.ph+=dt*6;  // Tower pyramid hold
+      }
+    }
+    const k=Math.min(1,dt*sp);
+    m.wx+=(tx-m.wx)*k;
+    m.wy+=(ty-m.wy)*k;
+    m.wd+=(td-m.wd)*k;
+  }
+}
+function nextStep(){const T=tower;T.step++;T.fy=T.by;T.fd=T.bd;T.ty=(T.step+1)*SH;T.td=level.stairD+T.step*SDEP+SDEP/2;T.t=0;T.arrived=false;}
+
+function updateBossRun(dt){
+  const target=level.kingD-2.1-crowd.R*0.25;
+  crowd.d=Math.min(target,crowd.d+SPEED*dt);
+  crowd.tx*=.9;steer(dt);
+  if(crowd.d>=target){
+    state='boss';
+    const initCrowd=Math.max(12,crowd.count);
+    const tier=(level.king&&level.king.tier)||getBossTier(level.n);
+    // Dynamic Boss HP: scales with incoming army so battle duration is always an epic 5.0 to 6.8s!
+    const targetDuration=clamp(4.8+Math.log10(initCrowd)*1.2,5.0,7.0);
+    level.bossMaxHP=Math.round(initCrowd*2.8*tier.hpMult+40);
+    const savedRatio=(save.bossSavedRatio&&save.bossSavedRatio.level===level.n)?save.bossSavedRatio.ratio:1.0;
+    level.kingHP=Math.max(1,Math.round(level.bossMaxHP*savedRatio));
+    setBossHPBar(level.kingBadge,savedRatio);
+    if(savedRatio<0.99){
+      flashMsg('BOSS WOUNDED: '+Math.round(savedRatio*100)+'% HP LEFT!');
+    }
+    boss={t:0,lastSwing:-1,lastPunch:0,initCrowd,targetDuration};
+    if(level.kingThrow&&level.kingThrow.bombs){
+      level.kingThrow.bombs.forEach(b=>{
+        level.kingThrow.grp.remove(b.mesh);
+        level.kingThrow.grp.remove(b.warn);
+      });
+      level.kingThrow.bombs.length=0;
+    }
+  }
+}
+function updateBoss(dt){
+  const B=boss;B.t+=dt;
+  
+  // Dynamic Crowd DPS: whittles down Boss HP proportionally to remaining crowd ratio
+  const ratio=crowd.count/(B.initCrowd||Math.max(1,crowd.count));
+  const baseRate=level.bossMaxHP/(B.targetDuration||5.5);
+  const crowdDPS=Math.max(18,baseRate*Math.pow(ratio,0.85));
+  level.kingHP=Math.max(0,level.kingHP-crowdDPS*dt);
+  setBossHPBar(level.kingBadge,level.kingHP/level.bossMaxHP);
+  
+  const tier=(level.king&&level.king.tier)||getBossTier(level.n);
+
+  // Punch hit sound & sparks at front arc
+  if(!B.lastPunch||B.t-B.lastPunch>0.12){
+    B.lastPunch=B.t;
+    if(Math.random()<0.85)sPop();
+    level.kingFlash=0.1;
+    const ra=(Math.random()-.5)*1.8;
+    burst(Math.sin(ra)*1.1,.6,-(level.kingD+Math.cos(ra)*.8),tier.sparkCol,3,2.5,2.5);
+  }
+
+  // Boss Attack Swing Cycle (1.1s period)
+  const p=(B.t%1.1)/1.1;
+  const swingIdx=Math.floor(B.t/1.1);
+  if(p>=0.55&&B.lastSwing!==swingIdx){
+    B.lastSwing=swingIdx;
+    shake=tier.shake;
+    sThud();vib(45);
+    if(level.shock)level.shock.userData.t=0;
+
+    // Show impact puff smoke cloud at front strike point
+    if(level.king&&level.king.puff){
+      level.king.puff.userData.t=0.001;
+      level.king.puff.position.set(0.15,.6,1.1);
+    }
+
+    // 1. Identify all stickmen within the slash hitbox (adapts to crowd width)
+    const hitRadius=Math.max(2.8,Math.min(crowd.R*0.85,4.4));
+    const slashVictims=[];
+    for(let i=0;i<crowd.members.length;i++){
+      const m=crowd.members[i];
+      const wx=crowd.x+m.ox,wd=crowd.d+m.oz;
+      const dx=wx-0,dz=wd-level.kingD;
+      const dist=Math.sqrt(dx*dx+dz*dz);
+      if(dist<hitRadius){
+        slashVictims.push({i,dist,wx,wd,dx,dz,m});
+      }
+    }
+
+    // Sort closest first
+    slashVictims.sort((a,b)=>a.dist-b.dist);
+
+    // 2. Multi-Hit Cleave Kills: scales with crowd size so large hordes send 12-22 stickmen flying in ragdolls!
+    const cleaveBase=clamp(crowd.count*0.06,4,22);
+    const killCount=Math.min(slashVictims.length,Math.floor(cleaveBase+Math.random()*4));
+    const indicesToRemove=[];
+    for(let k=0;k<killCount;k++){
+      const v=slashVictims[k];
+      indicesToRemove.push(v.i);
+      addSplat(v.wx,0,-v.wd,BLUE);
+      burst(v.wx,.5,-v.wd,BLUE,7,6.0,4.5);
+      
+      const outDir=Math.atan2(v.dx,v.dz);
+      const flingSpd=8.0+Math.random()*6.0;
+      const vx=Math.sin(outDir)*flingSpd;
+      const vy=6.0+Math.random()*4.5;
+      const vd=-(7.0+Math.random()*5.0);
+      spawnDebris(v.wx,.4,v.wd,vx,vy,vd,BLUE);
+    }
+
+    indicesToRemove.sort((a,b)=>b-a);
+    for(const idx of indicesToRemove){
+      crowd.members.splice(idx,1);
+      crowd.count--;
+    }
+
+    // 3. Backward RECOIL / KNOCKBACK impulse to all surviving stickmen in the blast radius!
+    for(const m of crowd.members){
+      const wx=crowd.x+m.ox,wd=crowd.d+m.oz;
+      const dx=wx-0,dz=wd-level.kingD;
+      const dist=Math.sqrt(dx*dx+dz*dz);
+      if(dist<3.8&&dist>0.01){
+        const recoilForce=(3.8-dist)*1.6;
+        m.oz-=recoilForce; // Knock back along track
+        m.ox+=(dx/dist)*(recoilForce*0.75); // Knock sideways away from center
+      }
+    }
+
+    // Immediately re-slot surviving members so the next ones aggressively rush forward into the front line!
+    repackSlots(crowd.members);
+    syncCrowd(false);
+  }
+
+  if(level.kingHP<=0){
+    state='bossWin';endTimer=0;level.kingDead=.001;sThud();shake=.6;
+    if(save.bossSavedRatio&&save.bossSavedRatio.level===level.n){
+      delete save.bossSavedRatio;
+      persist();
+    }
+  } else if(crowd.count<=0){
+    if(level.bossMaxHP>0){
+      const remRatio=clamp(level.kingHP/level.bossMaxHP, 0.04, 1.0);
+      save.bossSavedRatio={level:level.n, ratio:remRatio};
+      persist();
+    }
+    lose('The Boss was too strong!');
+  }
+}
+
+/* ================= MEMBER ANIMATION ================= */
+function updateMembers(dt){
+  const st=state;
+
+  // Delayed and smoothed regrouping logic
+  if(crowd.repackDelay>0){
+    crowd.repackDelay-=dt;
+    if(crowd.repackDelay<=0&&crowd.needsRepack){
+      crowd.needsRepack=false;
+      repackSlots(crowd.members);
+    }
+  }
+
+  crowd.R=clamp(SP*Math.sqrt(Math.max(1,crowd.members.length)),0.35,HALF-0.35);
+  const maxRoadX=HALF-0.28;
+
+  let regroupSpeed=(st==='battle'||st==='boss')?8.5:7.0;
+  if(crowd.slowRegroupTime>0){
+    crowd.slowRegroupTime-=dt;
+    regroupSpeed=3.2; // Smooth, graceful slow mode regrouping
+  }
+  const k=1-Math.exp(-dt*regroupSpeed);
+  const runAnim=(st==='play'||st==='bossRun'||st==='battle');
+  
+  if(st!=='tower'){
+    const N=crowd.members.length;
+    for(let i=0;i<N;i++){
+      const m=crowd.members[i];
+      if(m.tx===undefined){m.tx=SX[i]||0;m.tz=SZ[i]||0;}
+      
+      // In boss fight, maintain comfortable crescent clearing around Boss
+      let tx=m.tx,tz=m.tz;
+      if(st==='boss'){
+        const wx=crowd.x+tx,wd=crowd.d+tz;
+        const dx=wx-0,dz=wd-level.kingD;
+        const dist=Math.sqrt(dx*dx+dz*dz);
+        const minBossGap=1.85;
+        if(dist<minBossGap&&dist>0.01){
+          const push=(minBossGap-dist);
+          tx+=(dx/dist)*push;
+          tz+=(dz/dist)*push;
+        }
+      }
+
+      m.ox+=(tx-m.ox)*k;
+      m.oz+=(tz-m.oz)*k;
+      m.ox=clamp(m.ox,-maxRoadX-crowd.x,maxRoadX-crowd.x);
+      m.sc=Math.min(1,m.sc+dt*6.0);
+      m.ph+=dt*(st==='boss'?11:(runAnim?11:5));
+      m.y=0;
+    }
+  }
+  
+  if(level)for(const e of level.enemies){
+    if(!e.alive)continue;
+    e.R=clamp(SP*Math.sqrt(Math.max(1,e.members.length)),0.35,HALF-0.35);
+    if(e.rush&&state==='play'){
+      e.d-=SPEED*.35*dt;
+      e.x+=(crowd.x-e.x)*dt*4.5;
+    }
+    const eN=e.members.length;
+    for(let i=0;i<eN;i++){
+      const m=e.members[i];
+      if(m.tx===undefined){m.tx=SX[i]||0;m.tz=SZ[i]||0;}
+      m.ox+=(m.tx-m.ox)*k;
+      m.oz+=(m.tz-m.oz)*k;
+      m.ox=clamp(m.ox,-maxRoadX-e.x,maxRoadX-e.x);
+      m.sc=Math.min(1,m.sc+dt*6.0);
+      m.ph+=dt*(e.rush||state==='battle'?11:4);
+    }
+  }
+}
+function updateDebris(dt){
+  for(let i=debris.length-1;i>=0;i--){const d=debris[i];d.life-=dt;if(d.life<=0){debris.splice(i,1);continue;}
+    d.vy-=20*dt;d.x+=d.vx*dt;d.y+=d.vy*dt;d.d+=d.vd*dt;d.rx+=d.vr*dt;d.rz+=d.vr*.6*dt;d.ph+=dt*20;
+    if(d.y<0){d.y=0;d.vy*=-.2;d.vx*=.6;d.vd*=.6;}}
+}
+
+/* ================= CAMERA ================= */
+const camPos=new THREE.Vector3(0,9,12),camLook=new THREE.Vector3(0,0,-6),_tp=new THREE.Vector3(),_tl=new THREE.Vector3();
+function camTarget(){
+  const z=-crowd.d;const zoom=Math.min(5.5,Math.max(0,crowd.R-.5)*1.1);
+  if(state==='tower'&&tower){
+    const T=tower;
+    if(T.phase==='chest'&&level&&level.chest){
+      const sCount=Math.max(1,crowd.members.filter(cm=>!cm.fixed).length);const zoomPad=Math.min(2.8,Math.sqrt(sCount)*0.35);
+      _tp.set(3.5+zoomPad*0.3,level.chest.topY+2.3+zoomPad*0.2,-level.chest.pos.z+4.4+zoomPad);
+      _tl.set(0,level.chest.topY+1.1,-level.chest.pos.z);
+    } else if(T.phase==='runway'&&level&&level.chest){
+      const sCount=Math.max(1,crowd.members.filter(cm=>!cm.fixed).length);const zoomPad=Math.min(2.5,Math.sqrt(sCount)*0.3);
+      _tp.set(5.2+zoomPad*0.3,level.chest.topY+3.2+zoomPad*0.3,-T.bd+6.5+zoomPad);
+      _tl.set(0,level.chest.topY+1.2,-T.bd-1.2);
+    } else {
+      const remH=(T.rows-T.dropped)*0.78;
+      _tp.set(8.2+Math.min(T.rows,14)*0.12,T.by+3.6+remH*0.35,-T.bd+9.5);
+      _tl.set(0,T.by+1.0+remH*0.25,-T.bd-2.0);
+    }
+  }
+  else if(state==='battle'&&battle&&battle.e){
+    const e=battle.e;
+    const midD=(crowd.d+e.d)*0.5;
+    const midX=(crowd.x+e.x)*0.5;
+    const z=-midD;
+    const zoom=Math.min(5.5,Math.max(0,Math.max(crowd.R,e.R)-.5)*1.1);
+    _tp.set(midX*.5,8.4+zoom,z+10.8+zoom*1.25);
+    _tl.set(midX*.5,0,z-4.5);
+  }
+  else if(state==='boss'||state==='bossWin'||(state==='lose'&&boss)){
+    const kz=-level.kingD;
+    _tp.set(6.8, 10.6, kz+14.2);
+    _tl.set(-0.6, 1.5, kz-1.8);
+  }
+  else if(state==='won'&&tower){
+    if(tower.phase==='chest'&&level&&level.chest){
+      _tp.set(3.2,level.chest.topY+2.2,-level.chest.pos.z+4.4);
+      _tl.set(-.2,level.chest.topY+1.1,-level.chest.pos.z+.2);
+    } else {
+      _tp.set(4.2,tower.by+2.6,-tower.bd+5.4);
+      _tl.set(0,tower.by+0.8,-tower.bd-0.5);
+    }
+  }
+  else if(state==='won'&&level&&level.endType==='boss'){
+    const kz=-level.kingD;
+    _tp.set(6.8, 10.6, kz+14.2);
+    _tl.set(-0.6, 1.5, kz-1.8);
+  }
+  else if(state==='menu'){
+    const isLandscape = window.innerWidth > window.innerHeight;
+    const camY = isLandscape ? 4.8 : 7.8;
+    const camZ = isLandscape ? 11.5 : 10.8;
+    const lookY = isLandscape ? -3.5 : 1.0;
+    const lookZ = isLandscape ? -16.0 : -6.8;
+    _tp.set(0, camY + zoom, camZ + zoom * 1.1);
+    _tl.set(0, lookY, lookZ);
+  }
+  else{_tp.set(crowd.x*.5,8.4+zoom,z+10.8+zoom*1.25);_tl.set(crowd.x*.5,0,z-7);}
+}
+function snapCamera(){camTarget();camPos.copy(_tp);camLook.copy(_tl);}
+function updateCamera(dt){
+  camTarget();
+  const fast=state==='play'||state==='battle'||state==='menu'||state==='bossRun';
+  const k=1-Math.exp(-dt*(fast?14:4.5));
+  camPos.lerp(_tp,k);camLook.lerp(_tl,k);
+  camera.position.copy(camPos);
+  if(shake>0){shake=Math.max(0,shake-dt*1.6);camera.position.x+=(Math.random()-.5)*shake;camera.position.y+=(Math.random()-.5)*shake;}
+  camera.lookAt(camLook);
+  sky.position.copy(camera.position);
+  sun.position.set(camLook.x-9,22,camLook.z+12);sun.target.position.set(camLook.x,0,camLook.z);
+  clouds.children.forEach(c=>{let z=c.userData.base+camera.position.z*.85;c.position.z=z;});
+}
+
+/* ================= DRAW ================= */
+function drawScene(){
+  manN=0;
+  const st=state;
+  const towerMode=(st==='tower'||st==='won')&&tower;
+  // player
+  crowd.members.forEach(m=>{
+    if(towerMode){
+      let mode=4,ry=0;
+      if(m.fixed){
+        mode=2;
+        if(tower.phase==='done'||st==='won'){
+          ry=Math.sin((m.row*3.6+(m.col||0)*2.1)+time*2.5)*0.22;
+        }
+      }
+      else if(tower.phase==='chest'){mode=2;ry=(m.ry!==undefined?m.ry:.35);} // celebrates facing the chest
+      else if(tower.phase==='runway'||(m.row===tower.dropped&&tower.phase==='climb')||tower.phase==='gather'){mode=0;}
+      else {mode=4;} // Human pyramid hold pose on each other's shoulders
+      drawMan(m.wx,m.wy,-m.wd,ry,m.ph,mode,1,BLUE);
+      return;
+    }
+    const wx=crowd.x+m.ox,wd=crowd.d+m.oz;
+    let mode=1,ry=0;
+    if(st==='play'||st==='bossRun')mode=0;
+    else if(st==='battle'){
+      mode=m.fighting?5:0;
+      if(battle&&battle.e)ry=Math.atan2(battle.e.x-wx,-(battle.e.d-wd))+Math.PI;
+    }
+    else if(st==='boss'){mode=5;ry=Math.atan2(-wx,-(level.kingD-wd))+Math.PI;}
+    else if(st==='bossWin'||st==='won')mode=2;
+    drawMan(wx,m.y||0,-wd,ry,m.ph,mode,m.sc,BLUE);
+  });
+  // enemies
+  if(level)for(const e of level.enemies){
+    if(!e.alive)continue;
+    const inR=!(e.d-crowd.d>110||e.d-crowd.d<-15);e.badge.sp.visible=inR;e.badge.sp.position.set(e.x,1.35,-e.d);
+    if(!inR)continue;
+    const fighting=battle&&battle.e===e;
+    e.members.forEach(m=>{
+      const mode=(fighting&&m.fighting)?5:(e.rush||fighting?0:1);
+      let ry=Math.PI;
+      if(fighting)ry=Math.atan2(crowd.x-(e.x+m.ox),-(crowd.d-(e.d+m.oz)))+Math.PI;
+      drawMan(e.x+m.ox,0,-(e.d+m.oz),ry,m.ph,mode,m.sc,RED);
+    });
+    e.badge.sp.position.set(e.x,1.35,-e.d);
+  }
+  // debris
+  for(const d of debris)drawMan(d.x,d.y,-d.d,0,d.ph,3,Math.min(1,d.life*2),d.col,d.rx,d.rz);
+  flushMen();
+  // badge
+  const b=crowd.badge.sp;
+  if(towerMode){b.visible=false;}
+  else{
+    let avgY=0;
+    if(crowd.members.length){
+      let sumY=0;
+      for(let i=0; i<crowd.members.length; i++) sumY += (crowd.members[i].y || 0);
+      avgY = sumY / crowd.members.length;
+    }
+    b.visible=crowd.count>0;
+    b.position.set(crowd.x, 1.3+Math.min(.6,crowd.R*.12)+avgY, -crowd.d);
+  }
+}
+
+
+function spawnKingBomb(){}
+function updateLevelVisuals(){}
+const easeOut=t=>1-Math.pow(1-t,3);
+
+function update(dt){
+  time+=dt;
+  if(state==='play')updatePlay(dt);
+  else if(state==='battle')updateBattle(dt);
+  else if(state==='tower')updateTower(dt);
+  else if(state==='bossRun')updateBossRun(dt);
+  else if(state==='boss')updateBoss(dt);
+  else if(state==='bossWin'){
+    endTimer+=dt;
+    if(endTimer<1.2){
+      const k=Math.min(1,endTimer/1);
+      const heroCol=new THREE.Color('#2f7dff');
+      if(level.castle&&level.castle.roofM){
+        const origRoof=level.castle.initRoofCol||new THREE.Color(level.castle.th?level.castle.th.roof:'#e8352f');
+        level.castle.roofM.color.lerpColors(origRoof,heroCol,k);
+      }
+      if(level.castle&&level.castle.flagM){
+        const origFlag=level.castle.initFlagCol||new THREE.Color(level.castle.th?level.castle.th.flag:'#e8352f');
+        level.castle.flagM.color.lerpColors(origFlag,heroCol,k);
+      }
+    }
+    if(Math.random()<.5)burst((Math.random()-.5)*14,6+Math.random()*4,-(level.kingD+8),new THREE.Color().setHSL(Math.random(),.9,.6),2,3,4);
+    if(endTimer>2.2)win(2,true);
+  }
+  else if(state==='won'){
+    // Keep crowd stickmen actively cheering on their stairs/ground behind the win popup!
+    crowd.members.forEach(m=>{
+      m.ph+=dt*12;
+      if(m.fixed){
+        if(m.fixedX!==undefined)m.wx=m.fixedX;
+        if(m.fixedY!==undefined)m.wy=m.fixedY;
+        if(m.fixedD!==undefined)m.wd=m.fixedD;
+      }
+    });
+  }
+  updateMembers(dt);updateDebris(dt);updateLevelVisuals(dt);updateParticles(dt);updateConfetti(dt);
+  if(ambientWeather)ambientWeather.update(dt, crowd.x, -crowd.d, time);
+  if(level&&(state==='play'||state==='battle'))$('barFill').style.width=(clamp(crowd.d/level.L,0,1)*100).toFixed(1)+'%';
+  updateCamera(dt);drawScene();
+}
+
+
+function updateCoins(bump){$('coinTxt').textContent=save.coins+runCoins;}
+function updateUpgrades(){}
+function flashMsg(){}
 /* ================= RESIZE / LOOP ================= */
 function resize(){
   const w=window.innerWidth,h=window.innerHeight;renderer.setSize(w,h,false);camera.aspect=w/h;
@@ -3214,8 +4089,14 @@ function frame(now){
   if(!paused&&state!=='loading')update(smoothDt);
   renderer.render(scene,camera);
 }
-function update(dt){}
-initMaterials();
-$('loading').classList.add('off');
-requestAnimationFrame(frame);
+
+async function boot(){
+  try{await Promise.race([document.fonts.load('60px "Lilita One"'),new Promise(r=>setTimeout(r,2500))]);}catch(e){}
+  initMaterials();
+  crowd.badge=makeBadge('#2f7dff','#123a8a');
+  resetRun();
+  $('loading').classList.add('off');
+  requestAnimationFrame(frame);
+}
+boot();
 })();
