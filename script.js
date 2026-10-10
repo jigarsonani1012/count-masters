@@ -4023,9 +4023,436 @@ function drawScene(){
   }
 }
 
+function spawnKingBomb(targetX,targetD,flightDuration,arcPeak){
+  if(!level||!level.kingThrow||!level.king)return;
+  const KT=level.kingThrow;
+  const K=level.king;
+  const targetZ=-targetD;
+  const eqTheme = (level && level.eqTheme) ? level.eqTheme : getEquipmentTheme(TRACK_PALETTES[0]);
 
-function spawnKingBomb(){}
-function updateLevelVisuals(){}
+  // Clear Telegraph Warning: Outer Ring + Inner Danger Disk (themed per biome)
+  // Rendered with polygonOffset and depthWrite:false at y=0.08 so it is NEVER clipped or sunken into floor!
+  const warnGroup=new THREE.Group();
+  const warnRingGeo=new THREE.RingGeometry(1.05,1.42,32);
+  warnRingGeo.rotateX(-Math.PI/2);
+  const warnRingMat=new THREE.MeshBasicMaterial({
+    color: eqTheme.dangerCol,
+    transparent:true,
+    opacity:0.92,
+    depthWrite:false,
+    polygonOffset:true,
+    polygonOffsetFactor:-6,
+    polygonOffsetUnits:-6
+  });
+  const warnRingMesh=new THREE.Mesh(warnRingGeo,warnRingMat);
+  warnRingMesh.renderOrder=9;
+  warnGroup.add(warnRingMesh);
+
+  const warnFillGeo=new THREE.CircleGeometry(1.05,24);
+  warnFillGeo.rotateX(-Math.PI/2);
+  const warnFillMat=new THREE.MeshBasicMaterial({
+    color: eqTheme.dangerFillCol,
+    transparent:true,
+    opacity:0.28,
+    depthWrite:false,
+    polygonOffset:true,
+    polygonOffsetFactor:-6,
+    polygonOffsetUnits:-6
+  });
+  const warnFillMesh=new THREE.Mesh(warnFillGeo,warnFillMat);
+  warnFillMesh.renderOrder=8;
+  warnGroup.add(warnFillMesh);
+
+  warnGroup.position.set(targetX,0.08,targetZ);
+  KT.grp.add(warnGroup);
+
+  // Themed Spiked Mortar Bomb Mesh (e.g. Cryo Frost Orb in Alpine, Magma Meteor in Volcanic)
+  const bombGrp=new THREE.Group();
+  const bombCore=new THREE.Mesh(new THREE.SphereGeometry(0.38,12,10),eqTheme.bombMat);
+  bombGrp.add(bombCore);
+  for(let s=0;s<6;s++){
+    const spk=new THREE.Mesh(new THREE.ConeGeometry(0.09,0.25,6),eqTheme.spikeMat);
+    const sa=s*Math.PI*2/6;
+    spk.position.set(Math.cos(sa)*0.36,0,Math.sin(sa)*0.36);
+    spk.rotation.z=-Math.cos(sa)*Math.PI/2;
+    spk.rotation.x=Math.sin(sa)*Math.PI/2;
+    bombGrp.add(spk);
+  }
+  const startX=K.g.position.x+(Math.random()-.5)*0.6, startY=0.5, startZ=-(level.kingD-0.8);
+  bombGrp.position.set(startX,startY,startZ);
+  KT.grp.add(bombGrp);
+
+  KT.bombs.push({
+    mesh:bombGrp, warn:warnGroup,
+    warnRing:warnRingMat, warnFill:warnFillMat,
+    startX, startY, startZ,
+    targetX, targetZ, targetD,
+    arcPeak:arcPeak||5.2,
+    t:0, duration:flightDuration||1.2
+  });
+}
+
+function updateLevelVisuals(dt){
+  if(!level)return;
+  for(const o of level.obstacles)if(Math.abs(o.d-crowd.d)<120)o.update(time,dt);
+  const cD=crowd.d;
+  for(let i=0;i<level.coins.length;i++){
+    const c=level.coins[i];
+    if(c.taken){c.t+=dt;c.mesh.position.y+=dt*6;c.mesh.scale.setScalar(Math.max(0,1-c.t*3));if(c.t>.4)c.mesh.visible=false;}
+    else if(Math.abs(c.d-cD)<75){c.mesh.rotation.y=time*3+c.d;}
+  }
+  for(const g of level.gates){
+    if(!g.used)continue;g.fade=Math.min(1,g.fade+dt*2.2);
+    g.sides.forEach((s,i)=>{if(!s)return;const m=s.mesh.material;
+      if(i===g.chosen){m.opacity=Math.max(0,1-g.fade*1.3);s.mesh.scale.set(1+g.fade*.25,1+g.fade*.25,1);}
+      else m.opacity=Math.max(0,1-g.fade);});
+  }
+  if(level.water)level.water.offset.y=(time*.02)%1;
+  if(level.king){
+    const K=level.king;const t=time;
+    if(level.kingFlash>0){
+      level.kingFlash=Math.max(0,level.kingFlash-dt*4.0);
+      if(K.mat){
+        K.mat.emissive.setHex(0xffffff);
+        K.mat.emissiveIntensity=level.kingFlash*4.0;
+      }
+    } else if(K.mat&&K.mat.emissiveIntensity>0){
+      K.mat.emissive.setHex(0x000000);
+      K.mat.emissiveIntensity=0;
+    }
+    if(level.kingDead>0){
+      level.kingDead=Math.min(1,level.kingDead+dt*1.6);
+      const kd=level.kingDead;
+      const easeKd=1-Math.pow(1-kd,3);
+      K.body.rotation.set(0,0,0);
+      K.body.position.set(0,0,0);
+      K.g.rotation.x=-Math.PI/2*easeKd;
+      K.g.position.y=0.58*easeKd; // Elevates pivot so the entire back, crown, and limbs rest fully on top of the arena surface
+      K.g.position.z=-(level.kingD+0.35*easeKd);
+      K.armL.rotation.set(0,0,-1.25*easeKd);
+      K.armR.rotation.set(0,0,1.25*easeKd);
+      K.legL.rotation.set(0,0,-0.15*easeKd);
+      K.legR.rotation.set(0,0,0.15*easeKd);
+      if(K.weaponGroup){
+        K.weaponGroup.rotation.x=lerp(Math.PI/3.2,0,easeKd); // Flattens weapon horizontal with ground plane
+        K.weaponGroup.rotation.y=0;
+        K.weaponGroup.rotation.z=lerp(-0.12,1.15,easeKd); // Orients weapon at diagonal cross angle
+        K.weaponGroup.position.set(0,-0.25,0.08*easeKd);
+      }
+      if(K.shieldGroup){
+        K.shieldGroup.rotation.set(0,lerp(-Math.PI/2.2,0,easeKd),0);
+        K.shieldGroup.position.set(0,-0.18,0.05*easeKd);
+      }
+      if(K.puff) K.puff.scale.setScalar(0.001);
+    }
+    else if(state==='boss'&&boss){
+      const p=(boss.t%1.1)/1.1;
+      if(p<0.40){
+        // 1. Deep Kinetic Wind-Up: Weight loads onto back leg, hips & torso coil back, weapon raises high over shoulder
+        const wp=p/0.40;
+        const easeW=wp*wp;
+        // Torso & Hips coiling back
+        K.body.rotation.y=lerp(0,-1.45,easeW);
+        K.body.rotation.x=lerp(0,-0.12,easeW);
+        K.body.rotation.z=lerp(0,-0.18,easeW);
+        K.body.position.y=lerp(0,0.08,easeW);
+        // Right Arm / Weapon cocked back behind shoulder
+        K.armR.rotation.x=lerp(0.2,0.95,easeW);
+        K.armR.rotation.y=lerp(0,-0.95,easeW);
+        K.armR.rotation.z=lerp(0.2,1.25,easeW);
+        // Left Arm / Shield raised across chest to guard & balance
+        K.armL.rotation.x=lerp(-0.2,0.85,easeW);
+        K.armL.rotation.y=lerp(0,0.75,easeW);
+        K.armL.rotation.z=lerp(-0.25,0.45,easeW);
+        // Legs: Back leg flexes/loads, front leg extends & pivots
+        K.legR.rotation.x=lerp(0,-0.42,easeW);
+        K.legR.rotation.y=lerp(0,0.25,easeW);
+        K.legR.rotation.z=0.15;
+        K.legL.rotation.x=lerp(0,0.35,easeW);
+        K.legL.rotation.y=lerp(0,-0.2,easeW);
+        K.legL.rotation.z=-0.15;
+      } else if(p<0.62){
+        // 2. Explosive Power Strike: Powerful step-in, explosive hip drive, full horizontal weapon roundhouse slash
+        const sp=(p-0.40)/0.22;
+        const easeS=1-Math.pow(1-sp,3);
+        // Violent Torso & Hip rotation with forward crunch
+        K.body.rotation.y=lerp(-1.45,1.62,easeS);
+        K.body.rotation.x=lerp(-0.12,0.24,easeS);
+        K.body.rotation.z=lerp(-0.18,0.22,easeS);
+        K.body.position.y=lerp(0.08,-0.05,easeS);
+        // Right Arm / Weapon powerful horizontal slash
+        K.armR.rotation.x=lerp(0.95,-0.55,easeS);
+        K.armR.rotation.y=lerp(-0.95,1.25,easeS);
+        K.armR.rotation.z=lerp(1.25,-1.05,easeS);
+        // Left Arm / Shield counter-rotates backward for martial balance
+        K.armL.rotation.x=lerp(0.85,-0.65,easeS);
+        K.armL.rotation.y=lerp(0.75,-0.75,easeS);
+        K.armL.rotation.z=lerp(0.45,-0.95,easeS);
+        // Legs: Back leg drives forward off ground, front leg plants firmly
+        K.legR.rotation.x=lerp(-0.42,0.48,easeS);
+        K.legR.rotation.y=lerp(0.25,-0.32,easeS);
+        K.legR.rotation.z=0.12;
+        K.legL.rotation.x=lerp(0.35,-0.38,easeS);
+        K.legL.rotation.y=lerp(-0.2,0.15,easeS);
+        K.legL.rotation.z=-0.12;
+      } else {
+        // 3. Elastic Follow-Through & Smooth Recovery to combat ready stance
+        const rp=(p-0.62)/0.38;
+        const easeR=1-Math.pow(1-rp,2);
+        K.body.rotation.y=lerp(1.62,0,easeR);
+        K.body.rotation.x=lerp(0.24,0,easeR);
+        K.body.rotation.z=lerp(0.22,0,easeR);
+        K.body.position.y=lerp(-0.05,Math.sin(time*5)*0.015,easeR);
+        K.armR.rotation.x=lerp(-0.55,0.2,easeR);
+        K.armR.rotation.y=lerp(1.25,0,easeR);
+        K.armR.rotation.z=lerp(-1.05,0.2,easeR);
+        K.armL.rotation.x=lerp(-0.65,-0.2,easeR);
+        K.armL.rotation.y=lerp(-0.75,0,easeR);
+        K.armL.rotation.z=lerp(-0.95,-0.25,easeR);
+        K.legR.rotation.x=lerp(0.48,0,easeR);
+        K.legR.rotation.y=lerp(-0.32,0,easeR);
+        K.legR.rotation.z=0.15;
+        K.legL.rotation.x=lerp(-0.38,0,easeR);
+        K.legL.rotation.y=lerp(0.15,0,easeR);
+        K.legL.rotation.z=-0.15;
+      }
+    }
+    else if(state==='lose'&&boss){
+      K.armL.rotation.z=-2.6-Math.sin(t*10)*.2;
+      K.armR.rotation.z=2.6+Math.sin(t*10)*.2;
+      K.body.position.y=Math.abs(Math.sin(t*8))*.06;
+      K.body.rotation.y=0;
+    }
+    else if((state==='bossRun'||(level.endType==='boss'&&crowd.d>=level.L-22))&&level.kingThrow){
+      // King Ranged Bomb Animation: Two-Handed Overhead Leap & High-Impact Ground Slam
+      const KT=level.kingThrow;
+      KT.t+=dt;
+      const period=1.65; // Dynamic, frequent mortar volley barrage cadence
+      const tp=(KT.t%period)/period;
+      const throwIdx=Math.floor(KT.t/period);
+      
+      if(tp<0.38){
+        // 1. Kinetic Wind-Up & Leap: King coils and jumps high, weapon raised to sky
+        const wp=tp/0.38;
+        const easeW=wp*wp;
+        K.body.position.y=lerp(0,0.48,easeW);
+        K.body.rotation.y=0;
+        K.body.rotation.x=lerp(0,-0.36,easeW);
+        K.body.rotation.z=0;
+        // Both arms raised high overhead
+        K.armR.rotation.x=lerp(0.2,-2.4,easeW);
+        K.armR.rotation.y=lerp(0,-0.15,easeW);
+        K.armR.rotation.z=lerp(0.2,0.35,easeW);
+        K.armL.rotation.x=lerp(-0.2,-2.4,easeW);
+        K.armL.rotation.y=lerp(0,0.15,easeW);
+        K.armL.rotation.z=lerp(-0.25,-0.35,easeW);
+        // Legs tuck up in jump
+        K.legR.rotation.x=lerp(0,0.42,easeW);
+        K.legR.rotation.z=0.1;
+        K.legL.rotation.x=lerp(0,0.42,easeW);
+        K.legL.rotation.z=-0.1;
+      } else if(tp<0.54){
+        // 2. Heavy Ground Slam Impact
+        const sp=(tp-0.38)/0.16;
+        const easeS=1-Math.pow(1-sp,3);
+        K.body.position.y=lerp(0.48,-0.2,easeS);
+        K.body.rotation.y=0;
+        K.body.rotation.x=lerp(-0.36,0.52,easeS);
+        K.body.rotation.z=0;
+        // Both arms slam straight down
+        K.armR.rotation.x=lerp(-2.4,1.05,easeS);
+        K.armR.rotation.y=0;
+        K.armR.rotation.z=lerp(0.35,0.15,easeS);
+        K.armL.rotation.x=lerp(-2.4,1.05,easeS);
+        K.armL.rotation.y=0;
+        K.armL.rotation.z=lerp(-0.35,-0.15,easeS);
+        // Legs plant in deep landing
+        K.legR.rotation.x=lerp(0.42,-0.52,easeS);
+        K.legR.rotation.z=0.28;
+        K.legL.rotation.x=lerp(0.42,-0.52,easeS);
+        K.legL.rotation.z=-0.28;
+
+        // Release barrage of multiple high-impact mortar bombs on floor impact
+        if(tp>=0.44&&KT.lastThrow!==throwIdx){
+          KT.lastThrow=throwIdx;
+          KT.shotCount=(KT.shotCount||0)+1;
+          tone(110,.25,'sawtooth',.32,50);
+          sPop();vib(35);
+          // Ground impact shockwave & sparks at King's feet
+          burst(K.g.position.x,0.15,K.g.position.z+0.8,new THREE.Color('#f97316'),18,7.0,4.5);
+          burst(K.g.position.x,0.15,K.g.position.z+0.8,new THREE.Color('#ffd21f'),12,5.0,3.0);
+
+          // Dynamic, unpredictable bomb landing positions (never in the same place!)
+          const lanes=[-2.6, 0.0, 2.6];
+          let safeLaneIdx=Math.floor(Math.random()*3);
+          if(KT.lastSafeLane===safeLaneIdx){
+            safeLaneIdx=(safeLaneIdx+1+Math.floor(Math.random()*2))%3;
+          }
+          KT.lastSafeLane=safeLaneIdx;
+
+          const maxDistAhead=Math.max(4.0,(level.kingD-2.6)-crowd.d);
+          const baseAhead=clamp(5.5+Math.random()*3.5,3.5,maxDistAhead);
+          let targets=[];
+
+          // Randomize between 2 or 3 bombs with randomized offsets and varying lead times
+          const bombCount=(Math.random()<0.65)?2:3;
+
+          if(bombCount===2){
+            const dangerLanes=[0,1,2].filter(i=>i!==safeLaneIdx);
+            for(const li of dangerLanes){
+              const jitterX=(Math.random()-0.5)*1.2;
+              const jitterD=(Math.random()-0.5)*2.4;
+              targets.push({
+                x:clamp(lanes[li]+jitterX,-HALF+0.7,HALF-0.7),
+                d:crowd.d+baseAhead+jitterD,
+                flight:1.08+Math.random()*0.28,
+                arc:4.6+Math.random()*1.4
+              });
+            }
+          } else {
+            // Triple spread with randomized jitter, preserving clear safe channel
+            const safeX=lanes[safeLaneIdx]+(Math.random()-0.5)*0.6;
+            const candidateOffsets=[-3.0,-1.1,1.1,3.0].filter(x=>Math.abs(x-safeX)>1.6);
+            for(let k=0;k<Math.min(3,candidateOffsets.length);k++){
+              const ox=candidateOffsets[k]+(Math.random()-0.5)*0.6;
+              const staggerD=k*1.2+(Math.random()-0.5)*1.2;
+              targets.push({
+                x:clamp(ox,-HALF+0.7,HALF-0.7),
+                d:crowd.d+baseAhead+staggerD,
+                flight:1.05+k*0.12+Math.random()*0.2,
+                arc:4.5+Math.random()*1.5
+              });
+            }
+          }
+
+          for(const tg of targets){
+            const targetD=clamp(tg.d,level.L-20.0,level.kingD-2.2);
+            const targetX=clamp(tg.x,-HALF+0.7,HALF-0.7);
+            spawnKingBomb(targetX,targetD,tg.flight,tg.arc);
+          }
+        }
+      } else {
+        // 3. Stance Recovery & Ready
+        const rp=(tp-0.54)/0.46;
+        const easeR=1-Math.pow(1-rp,2);
+        K.body.position.y=lerp(-0.2,0,easeR);
+        K.body.rotation.y=0;
+        K.body.rotation.x=lerp(0.52,0,easeR);
+        K.body.rotation.z=0;
+        K.armR.rotation.x=lerp(1.05,0.2,easeR);
+        K.armR.rotation.y=0;
+        K.armR.rotation.z=lerp(0.15,0.2,easeR);
+        K.armL.rotation.x=lerp(1.05,-0.2,easeR);
+        K.armL.rotation.y=0;
+        K.armL.rotation.z=lerp(-0.15,-0.25,easeR);
+        K.legR.rotation.x=lerp(-0.52,0,easeR);
+        K.legR.rotation.z=lerp(0.28,0.15,easeR);
+        K.legL.rotation.x=lerp(-0.52,0,easeR);
+        K.legL.rotation.z=lerp(-0.28,-0.15,easeR);
+      }
+    }
+    else{
+      K.armL.rotation.z=-.25-Math.sin(t*2)*.08;
+      K.armR.rotation.z=.25+Math.sin(t*2)*.08;
+      K.armR.rotation.x=0;K.armL.rotation.x=0;
+      K.body.rotation.y=0;
+      K.body.position.y=Math.sin(t*3)*.008;
+    }
+    
+    // Update active bombs thrown by King
+    if(level.kingThrow&&level.kingThrow.bombs.length){
+      const KT=level.kingThrow;
+      for(let i=KT.bombs.length-1;i>=0;i--){
+        const fb=KT.bombs[i];
+        fb.t+=dt;
+        const progress=fb.t/fb.duration;
+        if(progress<1){
+          const curX=lerp(fb.startX,fb.targetX,progress);
+          const curZ=lerp(fb.startZ,fb.targetZ,progress);
+          const curY=lerp(fb.startY,0.35,progress)+Math.sin(progress*Math.PI)*(fb.arcPeak||5.2);
+          fb.mesh.position.set(curX,curY,curZ);
+          fb.mesh.rotation.x+=dt*12;fb.mesh.rotation.z+=dt*8;
+          // Telegraph warning pulses and intensifies as bomb descends
+          const pulse=Math.sin(time*18)*0.08;
+          fb.warn.scale.setScalar(0.85+progress*0.35+pulse);
+          if(fb.warnRing) fb.warnRing.opacity=0.7+progress*0.3;
+          if(fb.warnFill) fb.warnFill.opacity=0.18+progress*0.45;
+          // Fiery particle trail behind each flying mortar
+          if(Math.random()<0.6){
+            burst(curX,curY,curZ,new THREE.Color('#f97316'),1,1.5,1.2);
+          }
+        } else {
+          const hitX=fb.targetX, hitD=fb.targetD;
+          KT.grp.remove(fb.mesh);
+          KT.grp.remove(fb.warn);
+          KT.bombs.splice(i,1);
+
+          // Heavy Detonation Impact
+          tone(90,.28,'sawtooth',.35,45);
+          sThud();vib(45);shake=0.45;
+          addSplat(hitX,0,-hitD,new THREE.Color('#b91c1c'));
+          burst(hitX,0.6,-hitD,new THREE.Color('#f97316'),22,8.0,5.0);
+          burst(hitX,0.6,-hitD,new THREE.Color('#ffd21f'),14,5.5,3.5);
+
+          const blastRadius=1.9;
+          let kills=0;
+          for(let k=crowd.members.length-1;k>=0;k--){
+            const m=crowd.members[k];
+            const wx=crowd.x+m.ox, wd=crowd.d+m.oz;
+            const dx=wx-hitX, dz=wd-hitD;
+            if(dx*dx+dz*dz<blastRadius*blastRadius){
+              addSplat(wx,0,-wd,BLUE);
+              burst(wx,0.45,-wd,BLUE,6,5.5,4.0);
+              spawnDebris(wx,0.35,wd,(Math.random()-.5)*6,6+Math.random()*4,-(5+Math.random()*4),BLUE);
+              crowd.members.splice(k,1);
+              crowd.count--;
+              kills++;
+              if(kills>=5)break;
+            }
+          }
+          if(kills>0){
+            repackSlots(crowd.members);
+            syncCrowd(false);
+            if(crowd.count<=0){lose('Blasted by the King\'s mortar!');return;}
+          }
+        }
+      }
+    }
+    
+    // Impact Puff cloud animation
+    if(K.puff && K.puff.userData.t){
+      K.puff.userData.t+=dt;
+      const pt=K.puff.userData.t;
+      if(pt<0.42){
+        const sc=Math.sin(pt/0.42*Math.PI)*1.5;
+        K.puff.scale.setScalar(sc);
+        K.puffMat.opacity=Math.max(0,1-pt/0.42);
+      } else {
+        K.puff.scale.setScalar(0.001);
+        K.puffMat.opacity=0;
+        K.puff.userData.t=0;
+      }
+    }
+    
+    level.kingFlash=Math.max(0,level.kingFlash-dt);
+    K.mat.emissive.setRGB(level.kingFlash>0?.35:0,0,0);
+    level.kingBadge.sp.position.set(0,4.6,-level.kingD);
+    level.kingBadge.sp.scale.set(3.4,.85,1);
+    level.kingBadge.sp.visible=level.kingDead===0;
+    const sw=level.shock;
+    if(sw.userData.t!==undefined){
+      sw.userData.t+=dt;
+      const k=sw.userData.t/.45;
+      sw.scale.setScalar(1+k*8);
+      sw.material.opacity=Math.max(0,.8*(1-k));
+    }
+    // flag wave
+    if(level.castle&&level.castle.flag&&level.castle.flagBase){
+      const fp=level.castle.flag.geometry.attributes.position;const base=level.castle.flagBase;
+      for(let i=0;i<fp.count;i++){const x=base[i*3];fp.array[i*3+2]=Math.sin(x*2.5-time*6)*.15*x/2.2;}fp.needsUpdate=true;
+    }
+  }
+}
 const easeOut=t=>1-Math.pow(1-t,3);
 
 function update(dt){
