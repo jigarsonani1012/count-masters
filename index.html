@@ -41,6 +41,23 @@
     <button id="btnResetUps">Erase Game Progress</button>
   </div></div>
   <div class="panel" id="confirmP">
+    <div class="box" id="confirmBox">
+      <div id="confirmIcon">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="#fff"><path d="M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"/></svg>
+      </div>
+      <h2>ERASE PROGRESS?</h2>
+      <div id="confirmSubTxt">
+        Are you sure? This will permanently wipe your <b style="color:#1f5fd6">Level</b>, <b style="color:#f59e0b">Coins</b>, and <b style="color:#10b981">Upgrades</b> to start fresh from Level 1.
+      </div>
+      <div id="confirmWarnTag">
+        <span>⚠️ THIS CANNOT BE UNDONE</span>
+      </div>
+      <div id="confirmBtnRow">
+        <button class="big" id="btnCancelReset">CANCEL</button>
+        <button class="big red" id="btnConfirmReset">YES, ERASE</button>
+      </div>
+    </div>
+  </div>
 </div>
 <div id="loading" class="st">LOADING...</div>
 

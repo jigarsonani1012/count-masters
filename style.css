@@ -122,3 +122,44 @@ html,body{width:100%;height:100%;overflow:hidden;background:#bfe6ff;font-family:
 #msg.on{opacity:1;transform:scale(1)}
 .hide{display:none!important;opacity:0!important;pointer-events:none!important}
 .ui:has(.panel.on) #menu{opacity:0!important;pointer-events:none!important}
+#confirmP{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:radial-gradient(ellipse at center,rgba(6,16,36,.65),rgba(6,16,36,.92));backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px);opacity:0;visibility:hidden;pointer-events:none;transition:opacity .25s ease,visibility .25s ease;z-index:20;overflow-y:auto}
+#confirmP.on{opacity:1;visibility:visible;pointer-events:auto}
+#confirmP:not(.on) *{pointer-events:none!important}
+#confirmBox{max-width:min(90vw,340px);text-align:center;padding:clamp(12px,3vh,24px) clamp(12px,3vw,20px);transform:scale(.7);transition:transform .35s cubic-bezier(.2,1.5,.4,1)}
+#confirmP.on #confirmBox{transform:scale(1)}
+#confirmIcon{width:clamp(34px,7.5vh,56px);height:clamp(34px,7.5vh,56px);border-radius:50%;background:linear-gradient(#ff7a5c,#f0412b);display:grid;place-items:center;box-shadow:0 clamp(2px,.5vh,4px) 0 #a3261a,0 8px 16px rgba(240,65,43,.3);margin-bottom:2px}
+#confirmIcon svg{width:clamp(18px,3.8vh,28px);height:clamp(18px,3.8vh,28px)}
+#confirmBox h2{font-size:clamp(17px,4.2vh,26px);color:#d9483b;letter-spacing:0.5px;margin:2px 0 0}
+#confirmSubTxt{font-size:clamp(11px,2.6vh,14px);color:#475569;line-height:1.35;margin:clamp(2px,.6vh,6px) 0 clamp(4px,1vh,10px)}
+#confirmWarnTag{display:inline-flex;align-items:center;gap:4px;background:rgba(239,68,68,0.1);border:1.5px solid rgba(239,68,68,0.3);padding:clamp(3px,.6vh,6px) clamp(8px,1.5vw,14px);border-radius:12px;margin-bottom:clamp(4px,1.2vh,14px)}
+#confirmWarnTag span{font-size:clamp(10px,2.2vh,12px);color:#dc2626;letter-spacing:0.5px;font-weight:bold}
+#confirmBtnRow{display:flex;gap:clamp(6px,1.5vw,10px);width:100%}
+#btnCancelReset{flex:1;font-size:clamp(12px,2.8vh,17px);padding:clamp(6px,1.4vh,12px) 0;background:linear-gradient(#94a3b8,#64748b);box-shadow:0 clamp(3px,.7vh,5px) 0 #475569;margin-top:0}
+#btnConfirmReset{flex:1.2;font-size:clamp(12px,2.8vh,17px);padding:clamp(6px,1.4vh,12px) 0;margin-top:0}
+
+@media (max-height: 380px) {
+  .panel{gap:4px;padding:4px}
+  .panel h1{font-size:clamp(18px,6.8vh,24px)}
+  .panel .sub{font-size:12px}
+  .mult{font-size:12px}
+  .reward{padding:3px 12px;font-size:16px;gap:5px}
+  .reward .coin{width:18px;height:18px}
+  .big{font-size:13px;padding:4px 18px;margin-top:2px}
+  .box{padding:8px 14px 6px;gap:4px}
+  .box h2{font-size:17px}
+  .row{font-size:12px;gap:8px}
+  .tog{width:36px;height:20px}
+  .tog::after{width:14px;height:14px}
+  .tog.on::after{left:19px}
+  #btnResume{font-size:12px;padding:3px 16px}
+  #btnRestart{font-size:11px;padding:2px 14px}
+  #btnResetUps{font-size:10px;margin-top:1px}
+  #confirmBox{padding:6px 12px}
+  #confirmIcon{width:26px;height:26px}
+  #confirmIcon svg{width:14px;height:14px}
+  #confirmBox h2{font-size:15px}
+  #confirmSubTxt{font-size:10px;line-height:1.2;margin:1px 0 2px}
+  #confirmWarnTag{padding:2px 6px;margin-bottom:2px}
+  #confirmWarnTag span{font-size:9px}
+  #btnCancelReset, #btnConfirmReset{font-size:11px;padding:3px 0}
+}

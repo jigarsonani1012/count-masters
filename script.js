@@ -4496,10 +4496,131 @@ function update(dt){
   updateCamera(dt);drawScene();
 }
 
+/* ================= UI ================= */
+let msgT=null;
+function flashMsg(txt){if(!txt)return;const m=$('msg');m.textContent=txt;m.classList.remove('on');void m.offsetWidth;m.classList.add('on');clearTimeout(msgT);msgT=setTimeout(()=>m.classList.remove('on'),450);}
+function updateCoins(bump){$('coinTxt').textContent=save.coins+runCoins;if(bump){const c=$('coins');c.classList.add('bump');setTimeout(()=>c.classList.remove('bump'),120);}}
+function updateUpgrades(){
+  document.querySelectorAll('.card').forEach(c=>{
+    const k=c.dataset.up;const l=save.up[k];const cost=upCost(l,k);
+    c.querySelector('.cost').textContent=fmtCost(cost);
+    c.querySelector('.v').textContent=k==='crowd'?startCount():k==='gate'?'+'+gateBonus():'x'+incomeMult().toFixed(2).replace(/0$/,'');
+    c.classList.toggle('no',save.coins<cost);
+  });
+}
+document.querySelectorAll('.card').forEach(c=>{
+  c.addEventListener('pointerdown',ev=>{ev.stopPropagation();ensureAudio();
+    const k=c.dataset.up;const cost=upCost(save.up[k],k);
+    if(state!=='menu')return;
+    if(save.coins<cost){tone(200,.12,'square',.06,150);c.animate([{transform:'translateX(-5px)'},{transform:'translateX(5px)'},{transform:'translateX(0)'}],{duration:180});return;}
+    save.coins-=cost;save.up[k]++;persist();sCoin();vib(15);
+    if(k==='crowd'){crowd.count=startCount();syncCrowd(true);}
+    updateUpgrades();updateCoins();
+  });
+});
+function openSettings(){
+  if(state==='play'||state==='battle'||state==='tower'||state==='boss'||state==='bossRun'||state==='menu'){
+    paused=true;
+    if(state==='menu')$('menu').classList.add('hide');
+    $('setP').classList.add('on');
+    refreshToggles();
+  }
+}
+function closeSettings(){
+  paused=false;
+  $('setP').classList.remove('on');
+  if($('confirmP'))$('confirmP').classList.remove('on');
+  if(state==='menu')$('menu').classList.remove('hide');
+  last=performance.now();
+}
+function refreshToggles(){$('togSound').classList.toggle('on',save.sound);$('togVib').classList.toggle('on',save.vib);}
+$('gear').addEventListener('pointerdown',e=>{e.stopPropagation();ensureAudio();openSettings();});
+$('btnResume').addEventListener('click',closeSettings);
+$('btnRestart').addEventListener('click',()=>{closeSettings();save.coins+=0;resetRun();});
 
-function updateCoins(bump){$('coinTxt').textContent=save.coins+runCoins;}
-function updateUpgrades(){}
-function flashMsg(){}
+function openResetConfirm(){
+  $('confirmP').classList.add('on');
+  tone(480,.08,'triangle',.14,320);
+}
+function closeResetConfirm(){
+  if($('confirmP'))$('confirmP').classList.remove('on');
+  tone(320,.06,'sine',.08);
+}
+
+const _btnResetUps=$('btnResetUps');
+if(_btnResetUps){
+  _btnResetUps.addEventListener('click',e=>{
+    e.stopPropagation();
+    ensureAudio();
+    openResetConfirm();
+  });
+}
+$('btnCancelReset').addEventListener('click',e=>{
+  e.stopPropagation();
+  ensureAudio();
+  closeResetConfirm();
+});
+$('btnConfirmReset').addEventListener('click',e=>{
+  e.stopPropagation();
+  ensureAudio();
+  save.level=1;
+  save.coins=0;
+  save.up={crowd:1,gate:1,income:1};
+  if(save.retries)delete save.retries;
+  persist();
+  closeResetConfirm();
+  closeSettings();
+  resetRun();
+  sLose();
+  flashMsg('GAME PROGRESS ERASED!');
+});
+
+$('togSound').addEventListener('click',()=>{save.sound=!save.sound;persist();refreshToggles();});
+$('togVib').addEventListener('click',()=>{save.vib=!save.vib;persist();refreshToggles();});
+$('btnNext').addEventListener('click',()=>{if(!$('winP').classList.contains('on'))return;ensureAudio();nextLevel();});
+$('btnRetry').addEventListener('click',()=>{if(!$('loseP').classList.contains('on'))return;ensureAudio();resetRun();startRun();});
+['setP','winP','loseP','confirmP'].forEach(id=>{const el=$(id);if(el)el.addEventListener('pointerdown',e=>e.stopPropagation());});
+
+/* ================= INPUT ================= */
+let dragging=false,lastX=0;
+let cachedSteerScale=11/Math.max(320,Math.min(window.innerWidth,window.innerHeight*1.15));
+canvas.addEventListener('pointerdown',e=>{
+  ensureAudio();canvas.focus();
+  if(paused)return;
+  if(state==='menu'){startRun();const bb=$('biomeBanner');if(bb)bb.classList.remove('show');}
+  dragging=true;lastX=e.clientX;
+  try{canvas.setPointerCapture(e.pointerId);}catch(_){}
+});
+canvas.addEventListener('pointermove',e=>{
+  const dx=e.clientX-lastX;lastX=e.clientX;
+  if(paused)return;
+  if((dragging||e.pointerType==='mouse')&&state==='play')crowd.tx+=dx*cachedSteerScale;
+});
+const endDrag=()=>{dragging=false;};
+canvas.addEventListener('pointerup',endDrag);canvas.addEventListener('pointercancel',endDrag);
+window.addEventListener('keydown',e=>{
+  const k=e.key;
+  if((k==='ArrowLeft'||k==='a'||k==='A')&&state==='play'){keys.l=true;}
+  else if((k==='ArrowRight'||k==='d'||k==='D')&&state==='play'){keys.r=true;}
+  else if(k==='ArrowLeft'||k==='a'||k==='A'||k==='ArrowRight'||k==='d'||k==='D'){
+    if(state==='menu'){ensureAudio();startRun();}
+  }
+  else if(k===' '||k==='Enter'){e.preventDefault();ensureAudio();
+    if(paused)closeSettings();
+    else if(state==='menu')startRun();
+    else if(state==='won'&&$('winP').classList.contains('on'))nextLevel();
+    else if(state==='lose'&&$('loseP').classList.contains('on')){resetRun();startRun();}
+  }
+  else if(k==='Escape'||k==='p'||k==='P'){
+    if($('confirmP')&&$('confirmP').classList.contains('on'))closeResetConfirm();
+    else if(paused)closeSettings();
+    else openSettings();
+  }
+});
+window.addEventListener('keyup',e=>{const k=e.key;if(k==='ArrowLeft'||k==='a'||k==='A')keys.l=false;if(k==='ArrowRight'||k==='d'||k==='D')keys.r=false;});
+window.addEventListener('blur',()=>{keys.l=keys.r=false;dragging=false;});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&!paused&&(state==='play'||state==='battle'||state==='boss'))openSettings();});
+
 /* ================= RESIZE / LOOP ================= */
 function resize(){
   const w=window.innerWidth,h=window.innerHeight;renderer.setSize(w,h,false);camera.aspect=w/h;
